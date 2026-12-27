@@ -9,18 +9,25 @@ await page.waitForTimeout(600)
 await page.screenshot({ path: './.freepi/screenshots/m01-run-panel.png' })
 const panel = await page.locator('.mission-panel').innerText()
 console.log('PANEL:\n' + panel)
-const walkTo = async (x, z) => {
-  const screenOf = await page.evaluate(([x, y, z]) => window.__WTSK__.screenOf(x, y, z), [x, 0.1, z])
-  await page.mouse.click(screenOf.x, screenOf.y)
-  const t0 = Date.now()
-  while (Date.now() - t0 < 12000) {
+const driveTo = async (x, z) => {
+  const start = Date.now()
+  while (Date.now() - start < 12000) {
     if (await page.evaluate(([x, z]) => Math.hypot(window.__WTSK__.pos.x - x, window.__WTSK__.pos.z - z) < 0.45, [x, z])) return true
     if ((await page.evaluate(() => window.__WTSK__.state)) !== 'RUN') return false
-    if (!(await page.evaluate(() => !!window.__WTSK__.target))) break
-    await page.waitForTimeout(60)
+    const pos = await page.evaluate(() => ({ x: window.__WTSK__.pos.x, z: window.__WTSK__.pos.z }))
+    const dx = x - pos.x, dz = z - pos.z
+    if (Math.hypot(dx, dz) < 0.45) return true
+    const yaw = await page.evaluate(() => window.__WTSK__.camYaw)
+    const dotF = dx * Math.sin(yaw) - dz * Math.cos(yaw)
+    const dotR = dx * Math.cos(yaw) + dz * Math.sin(yaw)
+    const k = Math.abs(dotF) > Math.abs(dotR) ? (dotF > 0 ? 'w' : 's') : dotR > 0 ? 'd' : 'a'
+    await page.keyboard.down(k)
+    await page.waitForTimeout(90)
+    await page.keyboard.up(k)
   }
   return false
 }
+const walkTo = driveTo
 for (const [x, z] of [[-2, -19], [-4, -23], [-5, -28], [-3, -34], [-1, -38], [0, -39.8]]) await walkTo(x, z)
 await page.waitForTimeout(300)
 console.log('state at cabin:', await page.evaluate(() => window.__WTSK__.state))

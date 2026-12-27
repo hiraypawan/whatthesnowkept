@@ -32,50 +32,56 @@ const browser = await chromium.launch({ executablePath: EXE, headless: true })
   // until we are actually inside tolerance.
   const distTo = (x, z) =>
     page.evaluate(([x, z]) => Math.hypot(window.__WTSK__.pos.x - x, window.__WTSK__.pos.z - z), [x, z])
-  const walkTo = async (x, z, timeout = 12000) => {
+  // Steer with WASD: aim at a fraction of the remaining distance so the
+  // raycast lands near the projected point (full-waypoint re-aims overshoot
+  // and leave the 390px mobile viewport). Hold one key at a time.
+  const driveTo = async (x, z, timeout = 12000) => {
     const start = Date.now()
-    for (let attempt = 0; attempt < 8; attempt++) {
+    // engine: W moves along (sin, -cos), D along (cos, sin)
+    const keyFor = (dx, dz, yaw) => {
+      const dotF = dx * Math.sin(yaw) - dz * Math.cos(yaw)
+      const dotR = dx * Math.cos(yaw) + dz * Math.sin(yaw)
+      return Math.abs(dotF) > Math.abs(dotR) ? (dotF > 0 ? 'w' : 's') : dotR > 0 ? 'd' : 'a'
+    }
+    while (Date.now() - start < timeout) {
       if ((await distTo(x, z)) < 0.45) return true
       if ((await state()) !== 'RUN') return false
-      const p = await screenOf(x, 0.1, z)
-      await page.mouse.click(p.x, p.y)
-      while (Date.now() - start < timeout) {
-        await page.waitForTimeout(60)
-        if ((await distTo(x, z)) < 0.45) return true
-        if ((await state()) !== 'RUN') return false
-        if (!(await page.evaluate(() => !!window.__WTSK__.target))) break
-      }
-      if (Date.now() - start >= timeout) break
+      const pos = await page.evaluate(() => ({ x: window.__WTSK__.pos.x, z: window.__WTSK__.pos.z }))
+      const dx = x - pos.x, dz = z - pos.z
+      if (Math.hypot(dx, dz) < 0.45) return true
+      const yaw = await page.evaluate(() => window.__WTSK__.camYaw)
+      const k = keyFor(dx, dz, yaw)
+      await page.keyboard.down(k)
+      await page.waitForTimeout(90)
+      await page.keyboard.up(k)
+      if ((await distTo(x, z)) < 0.45) return true
     }
     return (await distTo(x, z)) < 0.45
   }
+  const walkTo = driveTo
 
   // walk into the shortcut hazard at (3.15, -27.4)
   await walkTo(-1, -5)
   await walkTo(-2, -19)
   await walkTo(1, -22)
   await walkTo(1.5, -25.4)
-  const hp = await screenOf(3.15, 0.1, -27.6)
   let hintT = -1
   const t0 = Date.now()
-  for (let attempt = 0; attempt < 6 && hintT < 0; attempt++) {
-    await page.mouse.click(hp.x, hp.y)
-    const tA = Date.now()
-    while (Date.now() - tA < 5000) {
-      if (await page.evaluate(() => window.__WTSK__.hintOpen)) {
-        hintT = Date.now() - t0
-        break
-      }
-      if (!(await page.evaluate(() => !!window.__WTSK__.target))) break
-      await page.waitForTimeout(40)
+  const hz = await page.evaluate(() => ({ x: window.__WTSK__.hazards[0].x, z: window.__WTSK__.hazards[0].z }))
+  while (Date.now() - t0 < 12000 && hintT < 0) {
+    await driveTo(hz.x, hz.z, 2000)
+    if (await page.evaluate(() => window.__WTSK__.hintOpen)) {
+      hintT = Date.now() - t0
+      break
     }
+    await page.waitForTimeout(40)
   }
   ok('hazard triggers crevasse fail + hint', hintT >= 0, `hint after ${hintT}ms`)
   await page.screenshot({ path: `${OUT}/q01-fail-hint.png` })
 
   const hazardsBefore = await page.evaluate(() => window.__WTSK__.hazards.map((h) => [h.x, h.z]))
   const tRetry = Date.now()
-  await page.mouse.click(640, 400)
+  await page.keyboard.press('r')
   await page.waitForTimeout(60)
   const afterRetry = await page.evaluate(() => ({ state: window.__WTSK__.state, hint: window.__WTSK__.hintOpen }))
   ok('one tap retries from hint', afterRetry.state === 'RUN' && !afterRetry.hint, `${Date.now() - tRetry}ms`)
@@ -165,43 +171,25 @@ const browser = await chromium.launch({ executablePath: EXE, headless: true })
   ok('mobile digs first mound', moundDone)
   await page.screenshot({ path: `${OUT}/q05-mobile-run.png` })
 
-  // walk with taps to the split
+  // WASD drive (tap no longer walks)
   const distTo = (x, z) =>
     page.evaluate(([x, z]) => Math.hypot(window.__WTSK__.pos.x - x, window.__WTSK__.pos.z - z), [x, z])
-  const curPos = () => page.evaluate(() => ({ x: window.__WTSK__.pos.x, z: window.__WTSK__.pos.z }))
-  // Taps are raycast onto the GROUND, so the hit always lands further along the ray
-  // than the projected point (and can sail ~2m past the waypoint). Aim at a fraction
-  // of the remaining distance so the real hit stays short of the goal, and fall back
-  // to a point in front of the camera if the projection leaves the 390px viewport.
   const walkTo = async (x, z, timeout = 16000) => {
     const start = Date.now()
-    for (let attempt = 0; attempt < 16; attempt++) {
+    while (Date.now() - start < timeout) {
       if ((await distTo(x, z)) < 0.5) return true
       if ((await state()) !== 'RUN') return false
-      const p = await curPos()
-      const d = Math.hypot(x - p.x, z - p.z)
-      const k = Math.min(d * 0.45, 3) / Math.max(d, 0.001)
-      let aim = await screenOf(p.x + (x - p.x) * k, 0.1, p.z + (z - p.z) * k)
-      if (aim.x < 4 || aim.x > 386 || aim.y < 4 || aim.y > 840) {
-        const f = await page.evaluate(() => {
-          const g = window.__WTSK__
-          return { x: g.pos.x + Math.sin(g.camYaw) * 2.5, z: g.pos.z - Math.cos(g.camYaw) * 2.5 }
-        })
-        aim = await screenOf(f.x, 0.1, f.z)
-        if (aim.x < 4 || aim.x > 386 || aim.y < 4 || aim.y > 840) break
-      }
-      const before = p
-      await page.touchscreen.tap(aim.x, aim.y)
-      const tA = Date.now()
-      while (Date.now() - tA < 7000) {
-        await page.waitForTimeout(80)
-        if ((await distTo(x, z)) < 0.5) return true
-        if ((await state()) !== 'RUN') return false
-        if (!(await page.evaluate(() => !!window.__WTSK__.target))) break
-      }
-      const after = await curPos()
-      if (Math.hypot(after.x - before.x, after.z - before.z) < 0.06 && Math.hypot(x - after.x, z - after.z) > 0.5) break
-      if (Date.now() - start > timeout) break
+      const p = await page.evaluate(() => ({ x: window.__WTSK__.pos.x, z: window.__WTSK__.pos.z }))
+      const dx = x - p.x, dz = z - p.z
+      if (Math.hypot(dx, dz) < 0.5) return true
+      const yaw = await page.evaluate(() => window.__WTSK__.camYaw)
+      const dotF = dx * Math.sin(yaw) - dz * Math.cos(yaw)
+      const dotR = dx * Math.cos(yaw) + dz * Math.sin(yaw)
+      const k = Math.abs(dotF) > Math.abs(dotR) ? (dotF > 0 ? 'w' : 's') : dotR > 0 ? 'd' : 'a'
+      await page.keyboard.down(k)
+      await page.waitForTimeout(90)
+      await page.keyboard.up(k)
+      if ((await distTo(x, z)) < 0.5) return true
     }
     return (await distTo(x, z)) < 0.5
   }

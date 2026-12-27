@@ -629,6 +629,7 @@ export class SnowGame {
 
     if (k === 'w' || k === 'a' || k === 's' || k === 'd' ||
         k === 'arrowup' || k === 'arrowleft' || k === 'arrowdown' || k === 'arrowright') {
+      if (this.state === 'TITLE') this.startRun()
       this.keys.add(k)
       this.inputMode = 'keys'
       this.target = null
@@ -836,16 +837,9 @@ export class SnowGame {
         return
       }
     }
-    // move
+    // tap on the snow does nothing — movement is WASD/arrows only.
+    // Dragging still orbits the camera (pointerMode 'move').
     this.pointerMode = 'move'
-    const hit = new THREE.Vector3()
-    this.raycaster.ray.intersectPlane(this.groundPlane, hit)
-    if (hit) {
-      hit.x = Math.max(-15, Math.min(15, hit.x))
-      hit.z = Math.max(-39.6, Math.min(10.5, hit.z))
-      this.target = new THREE.Vector3(hit.x, 0, hit.z)
-      this.pointerLocked = true
-    }
   }
   private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
 
@@ -1557,10 +1551,11 @@ export class SnowGame {
     }
 
     if (keyActive) {
+      this.target = null // keys override any E walk-to-mound target
       moving = true
       const sprintMul = this.sprinting ? 1.42 : 1
       const sinkMul = 1 - this.snowSink * 2.4
-      const sp = speedBase * speedFactor * sprintMul * sinkMul
+      const sp = speedBase * sprintMul * sinkMul
       this.pos.x += this.keyVX * sp * dt
       this.pos.z += this.keyVZ * sp * dt
       const desiredYaw = Math.atan2(this.keyVX, this.keyVZ)

@@ -117,7 +117,7 @@ export default function App() {
               HOW TO PLAY
             </button>
             <p className="title-keys">
-              <b>WASD</b> walk · <b>Shift</b> run · <b>Space</b> jump · <b>E</b> dig — or tap anywhere
+              <b>WASD</b> / <b>arrow keys</b> walk · <b>Shift</b> run · <b>Space</b> jump · <b>E</b> dig — drag to orbit the camera
             </p>
           </div>
           <div className="today-route">
@@ -138,7 +138,7 @@ export default function App() {
                 <b>Dig the snow mounds.</b> Tap them twice (or swipe across) — a child's footprints ignite in the snow.
               </li>
               <li>
-                <b>Walk the amber trail.</b> Tap the snow and Nimu follows. Stay on the lit prints — deep snow slows her.
+                <b>Walk the amber trail.</b> Use <b>WASD</b> / arrow keys to walk. Stay on the lit prints — deep snow slows her.
               </li>
               <li>
                 <b>Look around.</b> Drag to orbit the camera, scroll or pinch to zoom.
@@ -147,7 +147,7 @@ export default function App() {
                 <b>Reach the cabin.</b> Each arrival gives back one memory. Three memories and the mountain answers.
               </li>
               <li>
-                <b>Avoid the glowing crevasses.</b> A fall costs a moment, never a memory. Tap to rise and retry.
+                <b>Avoid the glowing crevasses.</b> A fall costs a moment, never a memory. Press <b>R</b> to rise and retry.
               </li>
               <li>
                 <b>Shortcut or lanterns?</b> The lantern trail is safe; the crevasse shortcut hides a bonus shard.
