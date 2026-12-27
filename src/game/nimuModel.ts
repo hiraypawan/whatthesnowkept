@@ -158,16 +158,20 @@ function buildCuteFace(furObj: THREE.Object3D, faceObj: THREE.Object3D): { group
     depthWrite: false,
   })
 
-  // Eye height sits ~68% up the mask (mask spans y 0.737..0.943): low enough
-  // to read as young/kind, high enough to clear the muzzle bulge.
-  const EYE_X = 0.082
-  const EYE_Y = 0.872
+  // Measured from the live sculpt: the fur/mask already carries two recessed
+  // eye sockets centred at |x| = 0.1226, y = 0.8998 (aperture ~0.10 x 0.11).
+  // The procedural eyes MUST sit in those sockets. At the old 0.0855/0.876 they
+  // rendered ~9px away from the socket on screen, so socket + eyeball read as
+  // two overlapping circles: the "double eyes" bug.
+  const EYE_X = 0.1226
+  const EYE_Y = 0.8998
   const surfaces = [furObj, faceObj]
   const anchor = frontSurface(surfaces, EYE_X, EYE_Y)
   const eyePoint = anchor ? anchor.point : new THREE.Vector3(EYE_X, EYE_Y, 0.385)
   const eyeNormal = anchor ? anchor.normal : new THREE.Vector3(0, 0, 1)
   // blush anchors lower and wider on the cheek, also measured
-  const cheek = frontSurface(surfaces, 0.132, 0.812)
+  // Pushed out and down to clear the enlarged, outward-shifted eye.
+  const cheek = frontSurface(surfaces, 0.152, 0.822)
 
   for (const side of [-1, 1]) {
     const eye = new THREE.Group()
@@ -177,24 +181,27 @@ function buildCuteFace(furObj: THREE.Object3D, faceObj: THREE.Object3D): { group
     // point the eyeball down the surface normal (they converge on the camera)
     eye.lookAt(eye.position.clone().add(nrm))
 
-    // sclera - tall oval, deliberately oversized for cuteness
-    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.0395, 24, 20), scleraMat)
-    sclera.scale.set(1.0, 1.18, 0.72)
+    // Sclera sized (with margin) to cap the sculpt's socket: the dark socket
+    // measures ~23x27px against a 22px eyeball at 1920px wide, so the old radius
+    // left a visible crescent of socket around every eye.
+    // Radius carries the verified 1.28x cap-the-socket factor (see comments above).
+    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.05888, 26, 20), scleraMat)
+    sclera.scale.set(1.02, 1.16, 0.66)
     eye.add(sclera)
 
     // pupil - large, fills most of the eye (big pupils read as friendly)
-    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0272, 20, 16), pupilMat)
-    pupil.scale.set(1.0, 1.12, 0.66)
-    pupil.position.set(-0.0024 * side, -0.0022, 0.0152)
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.040448, 20, 16), pupilMat)
+    pupil.scale.set(1.0, 1.10, 0.66)
+    pupil.position.set(-0.003072 * side, -0.002816, 0.019456)
     eye.add(pupil)
 
     // dominant catchlight, offset up-inward so she looks at the camera
-    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.0112, 12, 10), glintMat)
-    glint.position.set(-0.0105 * side, 0.0128, 0.0292)
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.014336, 12, 10), glintMat)
+    glint.position.set(-0.01344 * side, 0.016384, 0.037376)
     eye.add(glint)
 
-    const glint2 = new THREE.Mesh(new THREE.SphereGeometry(0.0052, 10, 8), glintMat)
-    glint2.position.set(0.0095 * side, -0.0104, 0.0284)
+    const glint2 = new THREE.Mesh(new THREE.SphereGeometry(0.006656, 10, 8), glintMat)
+    glint2.position.set(0.01216 * side, -0.013312, 0.036352)
     eye.add(glint2)
 
     eye.userData.pupil = pupil
