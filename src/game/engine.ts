@@ -131,6 +131,23 @@ export class SnowGame {
   private pos = new THREE.Vector3(0, 0, 8)
   private target: THREE.Vector3 | null = null
   private facing = Math.PI
+  // --- ground / jump physics ---
+  private vy = 0
+  private airborne = false
+  private groundY = 0
+  private groundYSm = 0
+  private snowSink = 0
+  private jumpBuf = 0
+  // --- keyboard ---
+  private keys = new Set<string>()
+  private keyVX = 0
+  private keyVZ = 0
+  private inputMode: 'mouse' | 'keys' = 'mouse'
+  private sprinting = false
+  // --- first-run guide ---
+  private guideEl: HTMLDivElement | null = null
+  private controlsEl: HTMLDivElement | null = null
+  private guideHideT = 12
   private speed01 = 0
   private turnRate = 0
   private lastSafe = new THREE.Vector3(0, 0, 8)
@@ -196,6 +213,7 @@ export class SnowGame {
   private pointerMode: 'none' | 'dig' | 'move' = 'none'
   private pointerLocked = false
   private activeMound: Mound | null = null
+  private pendingDig: Mound | null = null
   private lastPX = 0
   private lastPY = 0
   // camera orbit / zoom (mouse drag, touch drag, wheel, pinch)
@@ -404,6 +422,15 @@ export class SnowGame {
     // init title state
     this.state = 'TITLE'
     this.pos.copy(this.startPos)
+    this.pos.y = this.world.terrainY(this.pos.x, this.pos.z)
+    this.groundY = this.pos.y
+    this.groundYSm = this.pos.y
+    this.vy = 0
+    this.airborne = false
+    this.snowSink = 0
+    this.pendingDig = null
+    this.keys.clear()
+    this.inputMode = 'mouse'
     this.nimu.group.position.copy(this.pos)
     this.nimu.group.rotation.y = 0
     this.camYaw = 0
@@ -554,12 +581,155 @@ export class SnowGame {
     el.addEventListener('contextmenu', (e) => e.preventDefault())
     el.addEventListener('wheel', this.onWheel, { passive: false })
     el.addEventListener('webglcontextlost', this.onContextLost, false)
+    window.addEventListener('keydown', this.onKeyDown)
+    window.addEventListener('keyup', this.onKeyUp)
+    window.addEventListener('blur', this.onBlur)
   }
 
   private resizeObserver: ResizeObserver | null = null
+  private debugCam: { pos: THREE.Vector3; target: THREE.Vector3 } | null = null
+  /** Exposed for screenshot/verification tooling only. */
+  readonly THREE = { Raycaster: THREE.Raycaster, Vector2: THREE.Vector2, Vector3: THREE.Vector3 }
 
   private onContextLost = (e: Event): void => {
     e.preventDefault()
+  }
+
+  private onBlur = (): void => {
+    this.keys.clear()
+    this.keyVX = 0
+    this.keyVZ = 0
+    this.sprinting = false
+  }
+
+  /**
+   * Keyboard scheme, alongside the existing tap/drag:
+   *   WASD / arrows walk · Shift sprint · Space jump · E dig · R retry · Esc title
+   */
+  private onKeyDown = (e: KeyboardEvent): void => {
+    const t = e.target as HTMLElement | null
+    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+    const k = e.key.toLowerCase()
+
+    if (k === 'w' || k === 'a' || k === 's' || k === 'd' ||
+        k === 'arrowup' || k === 'arrowleft' || k === 'arrowdown' || k === 'arrowright') {
+      this.keys.add(k)
+      this.inputMode = 'keys'
+      this.target = null
+      this.audio.unlock()
+      e.preventDefault()
+      return
+    }
+    if (k === 'shift') {
+      this.sprinting = true
+      this.inputMode = 'keys'
+      return
+    }
+    if (e.code === 'Space' || k === ' ') {
+      e.preventDefault()
+      this.audio.unlock()
+      if (this.state === 'TITLE') { this.startRun(); return }
+      if (this.state === 'MEMORY') { if (this.memoryT > 0.8) this.finishMemory(); return }
+      if (this.state === 'RESULTS') { this.startRun(); return }
+      if (this.hintOpen) { this.retryFromFail(); return }
+      if (this.state === 'RUN') this.jumpBuf = 0.16
+      return
+    }
+    if (k === 'e') {
+      this.audio.unlock()
+      if (this.state === 'TITLE') { this.startRun(); return }
+      if (this.state === 'RUN') this.digNearestMound()
+      return
+    }
+    if (k === 'r') {
+      if (this.hintOpen) this.retryFromFail()
+      return
+    }
+    if (k === 'escape') {
+      if (this.state === 'RUN') this.toTitle()
+    }
+  }
+
+  private onKeyUp = (e: KeyboardEvent): void => {
+    const k = e.key.toLowerCase()
+    this.keys.delete(k)
+    if (k === 'shift') this.sprinting = false
+  }
+
+  /** E: dig the nearest mound in reach, or walk to it and dig on arrival. */
+  private digNearestMound(): void {
+    if (this.state !== 'RUN') return
+    let best: Mound | null = null
+    let bestD = 3.4
+    for (const m of this.mounds) {
+      if (m.done) continue
+      const d = Math.hypot(m.mesh.position.x - this.pos.x, m.mesh.position.z - this.pos.z)
+      if (d < bestD) { bestD = d; best = m }
+    }
+    if (!best) return
+    if (bestD > 0.85) {
+      this.target = new THREE.Vector3(best.mesh.position.x, 0, best.mesh.position.z)
+      this.pendingDig = best
+      return
+    }
+    this.digOnce(best)
+  }
+
+  /** One dig pass — two passes finish a mound, same rule as tapping. */
+  private digOnce(m: Mound): void {
+    if (m.done) return
+    m.progress = Math.min(1, m.progress + 0.5)
+    this.activeMound = m
+    this.spawnPoof(m.mesh.position.x, 0.3, m.mesh.position.z, 8)
+    this.audio.step()
+    if (m.progress >= 1) this.completeMound(m)
+    else this.pushUi()
+  }
+
+  // ---------- first-run guide ----------
+  private buildGuide(): void {
+    if (this.guideEl || typeof document === 'undefined') return
+    const g = document.createElement('div')
+    g.className = 'wtsk-guide'
+    this.container.appendChild(g)
+    this.guideEl = g
+
+    const c = document.createElement('div')
+    c.className = 'wtsk-controls'
+    c.innerHTML =
+      '<b>WASD</b> walk <i>/</i> <b>Shift</b> run <i>/</i> <b>Space</b> jump <i>/</i> <b>E</b> dig' +
+      '<span class="wtsk-alt">or tap to walk &amp; dig</span>'
+    this.container.appendChild(c)
+    this.controlsEl = c
+    this.guideHideT = 12
+  }
+
+  private updateGuide(dt: number): void {
+    if (!this.guideEl) this.buildGuide()
+    if (this.controlsEl && this.guideHideT > 0) {
+      this.guideHideT -= dt
+      if (this.guideHideT <= 0) this.controlsEl.classList.add('wtsk-fade')
+    }
+    const g = this.guideEl
+    if (!g) return
+    let text = ''
+    if (this.state === 'RUN') {
+      if (this.revealedMain && !this.shardCollected && this.shard.group.visible) {
+        text = 'Follow the glowing footprints'
+      } else if (this.revealedMain || this.revealedLantern || this.revealedShortcut) {
+        text = 'Reach the cabin at the top of the valley'
+      } else {
+        text = 'Dig the glowing snow mounds — tap them or press E'
+      }
+    } else if (this.hintOpen) {
+      text = 'Press R or Space to try again'
+    } else if (this.state === 'MEMORY') {
+      text = 'Tap or press Space to continue'
+    } else if (this.state === 'TITLE') {
+      text = 'Tap anywhere — or press Space — to begin · WASD to walk'
+    }
+    if (g.textContent !== text) g.textContent = text
+    g.style.opacity = text ? '1' : '0'
   }
 
   private onResize = (): void => {
@@ -879,6 +1049,15 @@ export class SnowGame {
     this.state = 'RUN'
     this.runTime = 0
     this.pos.copy(this.startPos)
+    this.pos.y = this.world.terrainY(this.pos.x, this.pos.z)
+    this.groundY = this.pos.y
+    this.groundYSm = this.pos.y
+    this.vy = 0
+    this.airborne = false
+    this.snowSink = 0
+    this.pendingDig = null
+    this.keys.clear()
+    this.inputMode = 'mouse'
     this.target = null
     this.facing = Math.PI
     this.nimu.group.position.copy(this.pos)
@@ -1052,9 +1231,12 @@ export class SnowGame {
 
     if (this.hitstop > 0) {
       this.hitstop -= dt
+      this.updateGuide(dt)
       this.renderer.render(this.scene, this.camera)
       return
     }
+
+    this.updateGuide(dt)
 
     if (this.state === 'RUN') {
       if (this.failing) this.updateFail(dt)
@@ -1187,6 +1369,12 @@ export class SnowGame {
   }
 
   private updateCamera(dt: number): void {
+    // debug face cam overrides everything (screenshot tooling only)
+    if (this.debugCam) {
+      this.camera.position.copy(this.debugCam.pos)
+      this.camera.lookAt(this.debugCam.target)
+      return
+    }
     // shake
     let shx = 0
     let shy = 0
@@ -1239,7 +1427,8 @@ export class SnowGame {
     const side = 0.42 * this.camZoom
     const shX = Math.cos(this.camYaw) * side
     const shZ = -Math.sin(this.camYaw) * side
-    const desired = this.tmpV.set(this.pos.x + orbitX + shX, Math.max(0.85, this.pos.y + orbitY), this.pos.z + orbitZ + shZ)
+    const camFloor = this.world.terrainY(this.pos.x + orbitX + shX, this.pos.z + orbitZ + shZ) + 0.95
+    const desired = this.tmpV.set(this.pos.x + orbitX + shX, Math.max(camFloor, this.pos.y + orbitY), this.pos.z + orbitZ + shZ)
 
     const fx = Math.sin(this.facing)
     const fz = Math.cos(this.facing)
@@ -1260,6 +1449,7 @@ export class SnowGame {
 
   private updateRun(dt: number): void {
     this.runTime += dt
+    this.updateGuide(dt)
 
     // hold-to-dig assist
     if (this.pointerId !== null && this.pointerMode === 'dig' && this.activeMound && this.pointerLocked && !this.activeMound.done) {
@@ -1322,16 +1512,116 @@ export class SnowGame {
         }
       }
     }
+    // ---------- keyboard steering (WASD / arrows), camera-relative ----------
+    this.jumpBuf = Math.max(0, this.jumpBuf - dt)
+    let kx = 0
+    let kz = 0
+    if (this.keys.has('w') || this.keys.has('arrowup')) kz -= 1
+    if (this.keys.has('s') || this.keys.has('arrowdown')) kz += 1
+    if (this.keys.has('a') || this.keys.has('arrowleft')) kx -= 1
+    if (this.keys.has('d') || this.keys.has('arrowright')) kx += 1
+    const keyActive = kx !== 0 || kz !== 0
+    if (keyActive) {
+      const kl = Math.hypot(kx, kz)
+      kx /= kl
+      kz /= kl
+      const cy = this.camYaw
+      const cc = Math.cos(cy)
+      const ss = Math.sin(cy)
+      this.keyVX = kx * cc - kz * ss
+      this.keyVZ = kx * ss + kz * cc
+    } else {
+      this.keyVX = 0
+      this.keyVZ = 0
+    }
+
+    if (keyActive) {
+      moving = true
+      const sprintMul = this.sprinting ? 1.42 : 1
+      const sinkMul = 1 - this.snowSink * 2.4
+      const sp = speedBase * speedFactor * sprintMul * sinkMul
+      this.pos.x += this.keyVX * sp * dt
+      this.pos.z += this.keyVZ * sp * dt
+      const desiredYaw = Math.atan2(this.keyVX, this.keyVZ)
+      let diff = desiredYaw - this.facing
+      while (diff > Math.PI) diff -= Math.PI * 2
+      while (diff < -Math.PI) diff += Math.PI * 2
+      const maxTurn = ((240 * Math.PI) / 180) * dt
+      this.facing += Math.max(-maxTurn, Math.min(maxTurn, diff))
+      this.footstepT -= dt * (sp / 4.5)
+      if (this.footstepT <= 0) {
+        this.footstepT = this.sprinting ? 0.26 : 0.34
+        this.audio.step()
+      }
+    }
+
+    // E pressed while out of reach: dig the moment we arrive
+    if (this.pendingDig) {
+      const md = this.pendingDig
+      const dd = Math.hypot(md.mesh.position.x - this.pos.x, md.mesh.position.z - this.pos.z)
+      if (md.done) {
+        this.pendingDig = null
+      } else if (dd < 0.8) {
+        this.pendingDig = null
+        this.digOnce(md)
+      } else if (!this.target) {
+        this.pendingDig = null
+      }
+    }
+
     this.moving = moving
     this.speed01 += ((moving ? 1 : 0) - this.speed01) * Math.min(1, dt * 8)
-    this.nimu.group.position.set(this.pos.x, 0, this.pos.z)
+
+    // ---------- stand ON the snow: terrain grounding + jump ----------
+    const gNow = this.world.terrainY(this.pos.x, this.pos.z)
+    this.groundY = gNow
+    this.groundYSm += (gNow - this.groundYSm) * Math.min(1, dt * 12)
+
+    const offPath = !(nearLantern || nearMain || nearShortcut || nearRevealed)
+    const sinkTarget = offPath ? 0.055 : 0
+    this.snowSink += (sinkTarget - this.snowSink) * Math.min(1, dt * 3)
+
+    const footY = this.groundYSm - this.snowSink
+    if (this.jumpBuf > 0 && !this.airborne) {
+      this.jumpBuf = 0
+      this.vy = 5.15
+      this.airborne = true
+      this.spawnPoof(this.pos.x, footY + 0.05, this.pos.z, 6)
+      vibrate(10)
+    }
+
+    let py = this.nimu.group.position.y
+    if (this.airborne) {
+      this.vy -= 15.5 * dt
+      py += this.vy * dt
+      if (py <= footY) {
+        py = footY
+        this.vy = 0
+        this.airborne = false
+        this.spawnPoof(this.pos.x, footY + 0.06, this.pos.z, 9)
+        vibrate(8)
+      }
+    } else {
+      const bob = moving ? Math.abs(Math.sin(this.elapsed * 11)) * 0.03 : 0
+      py = footY + bob
+    }
+    this.pos.y = py
+    this.nimu.group.position.set(this.pos.x, py, this.pos.z)
     this.nimu.group.rotation.y = this.facing
+
+    // lean with the slope so she reads as walking on snow, not floating
+    const aheadY = this.world.terrainY(
+      this.pos.x + Math.sin(this.facing) * 0.4,
+      this.pos.z + Math.cos(this.facing) * 0.4,
+    )
+    const leanTarget = Math.max(-0.2, Math.min(0.2, -(aheadY - gNow) * 0.6))
+    this.nimu.group.rotation.x += (leanTarget - this.nimu.group.rotation.x) * Math.min(1, dt * 6)
 
     // safe spot checkpoint on lit paths
     this.safeSaveT -= dt
     if (this.safeSaveT <= 0 && (nearLantern || nearMain)) {
       this.safeSaveT = 0.4
-      this.lastSafe.set(this.pos.x, 0, this.pos.z)
+      this.lastSafe.set(this.pos.x, this.world.terrainY(this.pos.x, this.pos.z), this.pos.z)
     }
 
     // mound pulse marker
@@ -1453,6 +1743,17 @@ export class SnowGame {
   }
 
   // ---------- public ----------
+  /** Debug only: park the camera in front of Nimu's face (yawOffset 0 = head-on). */
+  debugFaceCamera(yawOffset = 0, dist = 1.15): void {
+    // model front is local +Z, so world-facing dir is (sin f, cos f).
+    // The camera must sit AHEAD of her (+dir) to see the face.
+    const yaw = this.facing + yawOffset
+    this.debugCam = {
+      pos: new THREE.Vector3(this.pos.x + Math.sin(yaw) * dist, 0.98, this.pos.z + Math.cos(yaw) * dist),
+      target: new THREE.Vector3(this.pos.x, 0.86, this.pos.z),
+    }
+  }
+
   screenOf(x: number, y: number, z: number): { x: number; y: number } {
     const v = new THREE.Vector3(x, y, z).project(this.camera)
     const rect = this.renderer.domElement.getBoundingClientRect()
@@ -1468,6 +1769,15 @@ export class SnowGame {
     this.state = 'TITLE'
     this.titleT = 0
     this.pos.copy(this.startPos)
+    this.pos.y = this.world.terrainY(this.pos.x, this.pos.z)
+    this.groundY = this.pos.y
+    this.groundYSm = this.pos.y
+    this.vy = 0
+    this.airborne = false
+    this.snowSink = 0
+    this.pendingDig = null
+    this.keys.clear()
+    this.inputMode = 'mouse'
     this.nimu.group.position.copy(this.pos)
     this.nimu.group.visible = true
     this.nimu.group.rotation.set(0, 0, 0)
@@ -1510,6 +1820,9 @@ export class SnowGame {
     el.removeEventListener('webglcontextlost', this.onContextLost)
     el.removeEventListener('wheel', this.onWheel)
     window.removeEventListener('resize', this.onResize)
+    window.removeEventListener('keydown', this.onKeyDown)
+    window.removeEventListener('keyup', this.onKeyUp)
+    window.removeEventListener('blur', this.onBlur)
     this.resizeObserver?.disconnect()
     this.nimu.dispose()
     this.audio.dispose()

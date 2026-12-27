@@ -12,6 +12,8 @@ export interface NimuModel {
   root: THREE.Group
   tail: THREE.Group
   scarfTail: THREE.Group
+  eyes: THREE.Group[]
+  blink: (t: number, energy: number) => void
   dispose: () => void
 }
 
@@ -89,6 +91,136 @@ function loadPart(loader: OBJLoader, url: string): Promise<THREE.Object3D> {
   return loader.loadAsync(url)
 }
 
+/**
+ * Big, glossy cartoon eyes + blush, built to sit proud of the sculpted mask
+ * (face bounds: x +/-0.172, y 0.737-0.943, z <= 0.452 in sculpt space).
+ * Cuteness comes from: oversized sclera, tall oval shape, one dominant
+ * catchlight up-inward (the classic "looking at you" glint), a second micro
+ * glint, and dilated pupils that widen when she runs.
+ */
+/**
+ * Find the outermost front-facing point of the sculpt at (x, y) by casting a
+ * ray along -z. This is what makes the eyes self-correcting: they are placed
+ * on the real surface, so they can never float in front of the face or sink
+ * inside it, no matter how the sculpt is re-exported.
+ */
+function frontSurface(
+  targets: THREE.Object3D[],
+  x: number,
+  y: number,
+): { point: THREE.Vector3; normal: THREE.Vector3 } | null {
+  const meshes: THREE.Mesh[] = []
+  for (const t of targets) {
+    t.updateMatrixWorld(true)
+    t.traverse((o) => {
+      const m = o as THREE.Mesh
+      if (m.isMesh) meshes.push(m)
+    })
+  }
+  if (meshes.length === 0) return null
+  const ray = new THREE.Raycaster(new THREE.Vector3(x, y, 4), new THREE.Vector3(0, 0, -1))
+  const hits = ray.intersectObjects(meshes, false)
+  for (const h of hits) {
+    if (!h.face) continue
+    const n = h.face.normal.clone().transformDirection(h.object.matrixWorld)
+    if (n.z < 0) n.negate()
+    return { point: h.point.clone(), normal: n }
+  }
+  return null
+}
+
+function buildCuteFace(furObj: THREE.Object3D, faceObj: THREE.Object3D): { group: THREE.Group; eyes: THREE.Group[]; blush: THREE.Mesh[] } {
+  const group = new THREE.Group()
+  const eyes: THREE.Group[] = []
+  const blush: THREE.Mesh[] = []
+
+  const scleraMat = new THREE.MeshPhysicalMaterial({
+    color: '#FFFCF6',
+    roughness: 0.12,
+    metalness: 0,
+    clearcoat: 1,
+    clearcoatRoughness: 0.04,
+    emissive: new THREE.Color('#3a4d6d'),
+    emissiveIntensity: 0.16,
+  })
+  const pupilMat = new THREE.MeshPhysicalMaterial({
+    color: '#0a0e15',
+    roughness: 0.05,
+    metalness: 0,
+    clearcoat: 1,
+    clearcoatRoughness: 0.02,
+  })
+  const glintMat = new THREE.MeshBasicMaterial({ color: '#ffffff' })
+  const blushMat = new THREE.MeshBasicMaterial({
+    color: '#ff8fa8',
+    transparent: true,
+    opacity: 0.42,
+    depthWrite: false,
+  })
+
+  // Eye height sits ~68% up the mask (mask spans y 0.737..0.943): low enough
+  // to read as young/kind, high enough to clear the muzzle bulge.
+  const EYE_X = 0.082
+  const EYE_Y = 0.872
+  const surfaces = [furObj, faceObj]
+  const anchor = frontSurface(surfaces, EYE_X, EYE_Y)
+  const eyePoint = anchor ? anchor.point : new THREE.Vector3(EYE_X, EYE_Y, 0.385)
+  const eyeNormal = anchor ? anchor.normal : new THREE.Vector3(0, 0, 1)
+  // blush anchors lower and wider on the cheek, also measured
+  const cheek = frontSurface(surfaces, 0.132, 0.812)
+
+  for (const side of [-1, 1]) {
+    const eye = new THREE.Group()
+    // mirrored from the measured +x anchor so the face stays perfectly symmetric
+    const nrm = new THREE.Vector3(Math.abs(eyeNormal.x) * side, eyeNormal.y, eyeNormal.z).normalize()
+    eye.position.set(Math.abs(eyePoint.x) * side, eyePoint.y, eyePoint.z).addScaledVector(nrm, 0.0075)
+    // point the eyeball down the surface normal (they converge on the camera)
+    eye.lookAt(eye.position.clone().add(nrm))
+
+    // sclera - tall oval, deliberately oversized for cuteness
+    const sclera = new THREE.Mesh(new THREE.SphereGeometry(0.0395, 24, 20), scleraMat)
+    sclera.scale.set(1.0, 1.18, 0.72)
+    eye.add(sclera)
+
+    // pupil - large, fills most of the eye (big pupils read as friendly)
+    const pupil = new THREE.Mesh(new THREE.SphereGeometry(0.0272, 20, 16), pupilMat)
+    pupil.scale.set(1.0, 1.12, 0.66)
+    pupil.position.set(-0.0024 * side, -0.0022, 0.0152)
+    eye.add(pupil)
+
+    // dominant catchlight, offset up-inward so she looks at the camera
+    const glint = new THREE.Mesh(new THREE.SphereGeometry(0.0112, 12, 10), glintMat)
+    glint.position.set(-0.0105 * side, 0.0128, 0.0292)
+    eye.add(glint)
+
+    const glint2 = new THREE.Mesh(new THREE.SphereGeometry(0.0052, 10, 8), glintMat)
+    glint2.position.set(0.0095 * side, -0.0104, 0.0284)
+    eye.add(glint2)
+
+    eye.userData.pupil = pupil
+    eye.userData.side = side
+    eye.userData.isEye = true
+    sclera.userData.isSclera = true
+    pupil.userData.isPupil = true
+    eyes.push(eye)
+    group.add(eye)
+
+    const b = new THREE.Mesh(new THREE.SphereGeometry(0.0335, 14, 10), blushMat)
+    b.scale.set(1, 0.62, 0.34)
+    if (cheek) {
+      const bn = new THREE.Vector3(Math.abs(cheek.normal.x) * side, cheek.normal.y, cheek.normal.z).normalize()
+      b.position.set(Math.abs(cheek.point.x) * side, cheek.point.y, cheek.point.z).addScaledVector(bn, 0.002)
+      b.lookAt(b.position.clone().add(bn))
+    } else {
+      b.position.set(0.135 * side, 0.815, 0.396)
+    }
+    blush.push(b)
+    group.add(b)
+  }
+
+  return { group, eyes, blush }
+}
+
 export async function loadNimuModel(base = './models/'): Promise<NimuModel> {
   const loader = new OBJLoader()
   const [fur, tail, scarf, scarfTail, bag, face] = await Promise.all([
@@ -140,6 +272,42 @@ export async function loadNimuModel(base = './models/'): Promise<NimuModel> {
   const root = new THREE.Group()
   root.add(fur, bag, face)
 
+  // cute eyes on top of the sculpted mask
+  const cuteFace = buildCuteFace(fur, face)
+  root.add(cuteFace.group)
+
+  // blink: lidless squash on Y so the sclera collapses to a happy line
+  let blinkClock = 0
+  let nextBlink = 2.2
+  let blinkT = -1
+  const blink = (t: number, energy: number): void => {
+    // energy 0..1 -> faster, shallower blinks while running (bright-eyed)
+    if (blinkT < 0) {
+      blinkClock += 1 / 60
+      if (blinkClock > nextBlink) {
+        blinkT = 0
+        blinkClock = 0
+        nextBlink = 1.7 + Math.random() * 3.1 - energy * 0.7
+      }
+    } else {
+      blinkT += 1 / 60
+      if (blinkT > 0.13) blinkT = -1
+    }
+
+    const close = blinkT < 0 ? 0 : Math.sin((blinkT / 0.13) * Math.PI)
+    for (const eye of cuteFace.eyes) {
+      const open = 1 - close * (energy > 0.4 ? 0.94 : 1)
+      eye.scale.y = Math.max(0.06, open)
+      eye.scale.x = 1 + close * 0.1
+      const pupil = eye.userData.pupil as THREE.Mesh
+      // pupils dilate a touch when running fast (excitement)
+      pupil.scale.x = 1 + energy * 0.1
+      pupil.scale.y = 1.1 + energy * 0.12
+    }
+    // blush intensifies with effort
+    for (const b of cuteFace.blush) (b.material as THREE.MeshBasicMaterial).opacity = 0.36 + energy * 0.2
+  }
+
   // tail pivots at its root so it can sway
   const tailPivot = new THREE.Group()
   tailPivot.position.set(0, 0.315, -0.2)
@@ -165,6 +333,10 @@ export async function loadNimuModel(base = './models/'): Promise<NimuModel> {
         if (m.isMesh) m.geometry.dispose()
       })
     }
+    cuteFace.group.traverse((c) => {
+      const m = c as THREE.Mesh
+      if (m.isMesh) m.geometry.dispose()
+    })
     furMat.dispose()
     tailMat.dispose()
     scarfMat.dispose()
@@ -172,5 +344,5 @@ export async function loadNimuModel(base = './models/'): Promise<NimuModel> {
     faceMat.dispose()
   }
 
-  return { root, tail: tailPivot, scarfTail: scarfTailPivot, dispose }
+  return { root, tail: tailPivot, scarfTail: scarfTailPivot, eyes: cuteFace.eyes, blink, dispose }
 }

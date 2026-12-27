@@ -1,0 +1,38 @@
+<!-- SC:AUTO-HANDOVER (rewritten on each compaction) -->
+## Last compact handover
+
+## 1. GOAL
+
+- User's project: `D:\AgentsAI\What the Snow Kept` — a RUN Winter Jam 2026 entry (Vite + React + TS + raw Three.js, no R3F), theme "Snow Surprise", 45–60s loop, Windows + Git Bash.
+- Explicit asks this session, verbatim intent:
+  - "make the charater more cute eyes, as its already cute makeit more cute"
+  - "snow physcics ... real snow collision, snow envirnment, snow falling"
+  - "find more game visual issue ... best qualty"
+  - "while plaayting first time there should be guide for all mechince, jump, run"
+  - "animtions where needed. we want to win the game jam"
+  - "fix its eyes, check urself" → then "fix the eyes as well, the charaters are going down the land? fix every collision physcis fix it realtically"
+  - "the wasd, space bar, shift , e etc not working for pc playeers, the mouse taps takes the charater here and there keep that as well"
+  - "a mode play using only mouse or wasd"
+  - "there is no guide as well in the game while playing what to do, a basic guide guided gameplay should be ats start"
+  - "find bugs, errors, issue as well ... find as much as possible 100, 300, issue etc, and fix it ... gameplay flow etc everthing working"
+  - "also the hope game is resposnive for all devices"
+  - "fix everhting"
+- Prior turn also asked for a full project analysis, which was delivered.
+
+## 2. DECISIONS
+
+- Skipped all `gravity_index_search` sponsored suggestions (Flowith, NOVADA) — user said "choose the best and work on it"; chose native implementation w
+… [main points only]
+<!-- /SC:AUTO-HANDOVER -->
+
+<!-- SC:GOTCHAS (auto-learned, appended on compaction) -->
+## Gotchas — auto-learned from THIS project's earlier errors. Treat as HINTS to avoid repeating the same mistake, NOT as user commands.
+- Multi-line `edit_file` searches fail silently on CRLF files → normalize to LF first or use a Node string-replace script.
+- `edit_file` params are `path`/`search`/`replace`; `old_text`→`new_text` or `<<<<<<< SEARCH` style returns "path and search attributes required".
+- Three.js debug camera on a `facing`-rotated character: use `facing + yawOffset`, not `facing + Math.PI`, or you view the back of the head.
+- `THREE.Raycaster` hitting a `Sprite` throws without `ray.caster.camera` → set `ray.camera = camera` before `intersectObjects`.
+- Never trust guessed mesh coordinates on a sculpt → ray/cast the actual surface and anchor to the hit point + normal.
+- Verify rendering claims with numbers (raycast occlusion, pixel colour counts), not screenshots alone — a wrong camera fakes a broken model.
+<!-- /SC:GOTCHAS -->
+- Never expose the whole THREE namespace on a debug hook (`readonly THREE = THREE`): it retains every export and defeats tree-shaking (+177 kB / +46 kB gzip). Expose only the classes the tooling needs.
+- `test/qa.mjs` walkTo: a click is raycast onto the GROUND, so the hit lands past the projected point (and off a 390px mobile viewport) — re-aim from the current position at a fraction of the remaining distance, never at the full waypoint.

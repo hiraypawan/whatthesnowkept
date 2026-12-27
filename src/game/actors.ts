@@ -177,6 +177,8 @@ export function createNimu(): Nimu {
       model.tail.rotation.z = Math.sin(t * 3.2) * 0.14 * (0.3 + speed01 * 0.9)
       model.scarfTail.rotation.x = -0.05 + Math.sin(t * 6.6) * 0.4 * (0.25 + speed01) + speed01 * 0.34
       model.scarfTail.rotation.z = Math.sin(t * 4.9) * 0.2 * speed01
+      // face: blink + pupil dilation keyed to run energy
+      model.blink(t, Math.max(speed01, digging * 0.6))
     } else {
       footL.position.z = 0.04 + Math.sin(gait) * 0.11 * speed01
       footR.position.z = 0.04 - Math.sin(gait) * 0.11 * speed01
