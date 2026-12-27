@@ -192,6 +192,116 @@ body,
   cursor: pointer;
 }
 
+/* ---------- MISSION (GTA-style checklist) ---------- */
+.mission-panel {
+  position: absolute;
+  top: calc(max(52px, env(safe-area-inset-top, 0px)) + 6px);
+  right: 18px;
+  z-index: 5;
+  width: 210px;
+  max-width: calc(100vw - 36px);
+  padding: 12px 14px;
+  border-radius: 14px;
+  background: rgba(12, 20, 34, 0.55);
+  border: 1px solid rgba(180, 215, 255, 0.22);
+  backdrop-filter: blur(8px);
+  -webkit-backdrop-filter: blur(8px);
+  font-size: 12px;
+  line-height: 1.5;
+  color: #dbe9ff;
+  pointer-events: none;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.35);
+}
+.mission-title {
+  display: flex;
+  flex-direction: column;
+  font-weight: 700;
+  color: #fff;
+  margin-bottom: 8px;
+}
+.mission-label {
+  font-size: 9px;
+  letter-spacing: 0.26em;
+  color: var(--amber);
+  font-weight: 700;
+}
+.mission-steps {
+  display: flex;
+  flex-direction: column;
+  gap: 5px;
+}
+.mission-step {
+  display: flex;
+  gap: 8px;
+  align-items: flex-start;
+  opacity: 0.62;
+}
+.mission-step.done {
+  opacity: 0.95;
+  color: #9fe3b6;
+  text-decoration: line-through;
+}
+.mission-box {
+  width: 13px;
+  height: 13px;
+  border: 1px solid rgba(180, 215, 255, 0.5);
+  border-radius: 3px;
+  flex: 0 0 auto;
+  margin-top: 2px;
+  font-size: 10px;
+  line-height: 11px;
+  text-align: center;
+}
+.mission-step.done .mission-box {
+  border-color: #9fe3b6;
+  color: #9fe3b6;
+}
+.mission-mem {
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  margin-top: 10px;
+  padding-top: 8px;
+  border-top: 1px solid rgba(180, 215, 255, 0.18);
+}
+.mem-dot {
+  opacity: 0.25;
+  font-size: 14px;
+}
+.mem-dot.on {
+  opacity: 1;
+  color: #ffe6a8;
+  text-shadow: 0 0 10px rgba(255, 230, 168, 0.8);
+}
+.mission-mem-count {
+  margin-left: auto;
+  font-size: 10px;
+  letter-spacing: 0.12em;
+  text-transform: uppercase;
+  opacity: 0.75;
+}
+.chapter-tag {
+  color: #dbe9ff;
+  font-size: clamp(14px, 2.4vw, 20px);
+}
+.results-next {
+  margin: 8px 0 2px;
+  font-size: 13px;
+  line-height: 1.5;
+  color: rgba(232, 241, 247, 0.75);
+  max-width: 32ch;
+}
+@media (max-width: 520px) {
+  .mission-panel {
+    top: auto;
+    bottom: calc(max(16px, env(safe-area-inset-bottom, 0px)) + 66px);
+    right: 10px;
+    width: 172px;
+    padding: 10px 12px;
+    font-size: 11px;
+  }
+}
+
 /* ---------- HUD ---------- */
 .hud {
   position: absolute;

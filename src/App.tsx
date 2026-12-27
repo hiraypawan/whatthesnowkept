@@ -16,6 +16,7 @@ const initialUi: UiSnapshot = {
   endingCard: false,
   board: [],
   boardRank: null,
+  mission: { title: 'Memory 1 of 3', steps: [] },
 }
 
 const GUIDE_KEY = 'wtsk:guide-seen'
@@ -149,12 +150,38 @@ export default function App() {
                 <b>Avoid the glowing crevasses.</b> A fall costs a moment, never a memory. Tap to rise and retry.
               </li>
               <li>
-                <b>Shortcut or lanterns?</b> The lantern trail is safe; the crevasse shortcut hides a memory shard.
+                <b>Shortcut or lanterns?</b> The lantern trail is safe; the crevasse shortcut hides a bonus shard.
               </li>
             </ul>
             <button className="guide-close" onClick={(e) => { e.stopPropagation(); closeGuide() }}>
               GOT IT
             </button>
+          </div>
+        </div>
+      )}
+
+      {/* MISSION — GTA-style checklist, top right, always on screen while playing */}
+      {(ui.state === 'RUN' || ui.state === 'MEMORY' || ui.state === 'ENDING') && (
+        <div className="mission-panel" aria-live="polite">
+          <div className="mission-title">
+            <span className="mission-label">MISSION</span>
+            {ui.mission.title}
+          </div>
+          <div className="mission-steps">
+            {ui.mission.steps.map((s, i) => (
+              <div key={i} className={`mission-step${s.done ? ' done' : ''}`}>
+                <span className="mission-box">{s.done ? '✓' : ''}</span>
+                <span>{s.label}</span>
+              </div>
+            ))}
+          </div>
+          <div className="mission-mem">
+            {[0, 1, 2].map((i) => (
+              <span key={i} className={`mem-dot${ui.memories.includes(i) ? ' on' : ''}`}>
+                ✦
+              </span>
+            ))}
+            <span className="mission-mem-count">{ui.memories.length} / 3 memories</span>
           </div>
         </div>
       )}
@@ -200,6 +227,12 @@ export default function App() {
                 <span className="ending-tag">THE MOUNTAIN REMEMBERS</span>
               </div>
             )}
+            {!ui.endingCard && ui.memories.length < 3 && (
+              <div className="ending-card">
+                <span className="ending-tag chapter-tag">MEMORY {ui.memories.length} OF 3</span>
+                <p className="results-next">Not the end — {3 - ui.memories.length} {3 - ui.memories.length === 1 ? 'memory' : 'memories'} still buried in the snow.</p>
+              </div>
+            )}
             <div className="results-memories">
               {[0, 1, 2].map((i) => (
                 <span key={i} className={`mem-icon ${ui.memories.includes(i) ? 'found' : ''}`}>
@@ -217,7 +250,7 @@ export default function App() {
                 gameRef.current?.retryRun()
               }}
             >
-              RETRY
+              {ui.endingCard ? 'RETRY' : ui.memories.length < 3 ? 'GO BACK OUT' : 'RETRY'}
             </button>
             {ui.board.length > 0 && (
               <div className="board">

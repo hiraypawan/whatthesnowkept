@@ -31,6 +31,7 @@ export interface UiSnapshot {
   endingCard: boolean
   board: BoardRow[]
   boardRank: number | null
+  mission: { title: string; steps: { label: string; done: boolean }[] }
 }
 
 interface FootprintInst {
@@ -555,6 +556,21 @@ export class SnowGame {
       endingCard: this.endingCard,
       board: getBoard(this.dayIndex, this.variant.id),
       boardRank: null,
+      mission: {
+        title:
+          this.memories.length >= 3
+            ? 'The mountain answers'
+            : `Memory ${(this.state === 'MEMORY' ? this.memoryIndex : Math.min(this.memories.length, 2)) + 1} of 3`,
+        steps: [
+          { label: 'Dig the glowing mounds', done: this.firstDig },
+          {
+            label: 'Follow the glowing trail',
+            done: this.revealedMain || this.revealedLantern || this.revealedShortcut,
+          },
+          { label: 'Reach the cabin', done: this.state !== 'RUN' && this.state !== 'TITLE' },
+          { label: 'Recover all 3 memories', done: this.memories.length >= 3 },
+        ],
+      },
     }
   }
 
@@ -1650,6 +1666,7 @@ export class SnowGame {
         this.hitstop = 0.06
         this.audio.shard()
         this.spawnPoof(this.pos.x, 0.8, this.pos.z, 14)
+        this.pushUi()
       }
     }
 
