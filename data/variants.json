@@ -1,0 +1,7 @@
+[
+  { "id": "lanterns-out", "name": "Lanterns Out", "fog": 0.03, "lanternScale": 0.18, "hazardScale": 1.0, "whiteout": 0, "darkness": 0.04 },
+  { "id": "shortcut-blocked", "name": "Shortcut Blocked", "fog": 0.026, "lanternScale": 1.0, "hazardScale": 1.9, "whiteout": 0, "darkness": 0.06 },
+  { "id": "split-prints", "name": "Split Prints", "fog": 0.026, "lanternScale": 1.0, "hazardScale": 1.0, "whiteout": 0, "darkness": 0 },
+  { "id": "whiteout", "name": "Whiteout", "fog": 0.055, "lanternScale": 1.0, "hazardScale": 1.0, "whiteout": 1, "darkness": 0.02 },
+  { "id": "long-night", "name": "Long Night", "fog": 0.036, "lanternScale": 0.55, "hazardScale": 1.35, "whiteout": 0, "darkness": 0.12 }
+]
