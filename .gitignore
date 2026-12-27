@@ -1,0 +1,5 @@
+node_modules/
+dist/
+.freepi/
+*.log
+.DS_Store
