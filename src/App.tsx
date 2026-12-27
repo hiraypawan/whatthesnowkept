@@ -115,6 +115,9 @@ export default function App() {
             >
               HOW TO PLAY
             </button>
+            <p className="title-keys">
+              <b>WASD</b> walk · <b>Shift</b> run · <b>Space</b> jump · <b>E</b> dig — or tap anywhere
+            </p>
           </div>
           <div className="today-route">
             <span className="today-label">TODAY'S ROUTE</span>

@@ -706,9 +706,11 @@ export class SnowGame {
 
   private updateGuide(dt: number): void {
     if (!this.guideEl) this.buildGuide()
-    if (this.controlsEl && this.guideHideT > 0) {
-      this.guideHideT -= dt
-      if (this.guideHideT <= 0) this.controlsEl.classList.add('wtsk-fade')
+    if (this.controlsEl && this.guideHideT > 0) this.guideHideT -= dt
+    // The control strip is a gameplay affordance: never on the title screen,
+    // where React already draws the prompt, HOW TO PLAY and TODAY'S ROUTE.
+    if (this.controlsEl) {
+      this.controlsEl.classList.toggle('wtsk-fade', this.state !== 'RUN' || this.guideHideT <= 0)
     }
     const g = this.guideEl
     if (!g) return
@@ -725,9 +727,10 @@ export class SnowGame {
       text = 'Press R or Space to try again'
     } else if (this.state === 'MEMORY') {
       text = 'Tap or press Space to continue'
-    } else if (this.state === 'TITLE') {
-      text = 'Tap anywhere — or press Space — to begin · WASD to walk'
     }
+    // state === 'TITLE' yields no pill: the React title block already shows the
+    // prompt and key hints, and this pill overlapped HOW TO PLAY + TODAY'S ROUTE
+    // (measured 143x14px overlap on all five viewports).
     if (g.textContent !== text) g.textContent = text
     g.style.opacity = text ? '1' : '0'
   }
@@ -1393,9 +1396,11 @@ export class SnowGame {
 
     if (this.state === 'TITLE') {
       // hero portrait: camera in front of Nimu, warm and close
-      const desired = this.tmpV.set(0.72 + Math.sin(this.elapsed * 0.25) * 0.4, 1.28 + Math.sin(this.elapsed * 0.4) * 0.05, 11.55)
+      // Pulled back and looking above her head so Nimu sits BELOW the title and
+      // tagline column instead of covering it (was 140x33px overlap at 1024x640).
+      const desired = this.tmpV.set(0.72 + Math.sin(this.elapsed * 0.25) * 0.4, 1.62 + Math.sin(this.elapsed * 0.4) * 0.05, 13.4)
       this.camera.position.lerp(desired, Math.min(1, dt * 2))
-      this.camTarget.lerp(this.tmpV.set(0, 0.74, 8), Math.min(1, dt * 3))
+      this.camTarget.lerp(this.tmpV.set(0, 1.06, 8), Math.min(1, dt * 3))
       this.camera.lookAt(this.camTarget)
       return
     }
