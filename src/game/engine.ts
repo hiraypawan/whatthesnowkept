@@ -478,7 +478,13 @@ export class SnowGame {
     if (scale > 1.5) {
       positions.push([1.2, -23.2], [2.6, -25.0])
     }
-    for (const [x, z] of positions) {
+    for (const [index, [baseX, baseZ]] of positions.entries()) {
+      const unit = (axis: number): number => {
+        const bits = Math.imul(this.dayIndex ^ Math.imul(index * 2 + axis, 0x9e3779b1), 0x85ebca6b)
+        return ((bits ^ (bits >>> 16)) >>> 0) / 4294967296
+      }
+      const x = baseX + (unit(1) - 0.5) * 0.36
+      const z = baseZ + (unit(2) - 0.5) * 0.36
       const geo = new THREE.CircleGeometry(0.86 * Math.min(scale, 1.6), 22)
       geo.rotateX(-Math.PI / 2)
       const mesh = new THREE.Mesh(
@@ -488,21 +494,20 @@ export class SnowGame {
       mesh.position.set(x, 0.045, z)
       const ringGeo = new THREE.RingGeometry(0.82 * Math.min(scale, 1.6), 0.98 * Math.min(scale, 1.6), 22)
       ringGeo.rotateX(-Math.PI / 2)
-      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#2E8B8B', transparent: true, opacity: 0.55, depthWrite: false }))
+      const ring = new THREE.Mesh(ringGeo, new THREE.MeshBasicMaterial({ color: '#b5ddf1', transparent: true, opacity: 0.84, depthWrite: false }))
       ring.position.set(x, 0.05, z)
+      const r = 0.86 * Math.min(scale, 1.6)
+      const cracks = new THREE.BufferGeometry()
+      cracks.setAttribute('position', new THREE.Float32BufferAttribute([
+        -r, 0, 0, -r * 0.69, 0, r * 0.32,
+        -r * 0.69, 0, r * 0.32, -r * 0.4, 0, r * 0.22,
+        -r * 0.69, 0, r * 0.32, -r * 0.77, 0, r * 0.62,
+        r, 0, r * 0.1, r * 0.62, 0, -r * 0.13,
+        r * 0.62, 0, -r * 0.13, r * 0.41, 0, -r * 0.04,
+      ], 3))
+      ring.add(new THREE.LineSegments(cracks, new THREE.LineBasicMaterial({ color: '#769bb7' })))
       this.hazardGroup.add(mesh, ring)
       this.hazards.push({ mesh, ring, x, z, r: 0.78 * Math.min(scale, 1.6) + 0.06 })
-    }
-  }
-
-  private shuffleHazards(): void {
-    for (const h of this.hazards) {
-      const tx = h.x + (Math.random() - 0.5) * 0.8
-      const tz = h.z + (Math.random() - 0.5) * 0.8
-      h.x = tx
-      h.z = tz
-      h.mesh.position.set(tx, 0.045, tz)
-      h.ring.position.set(tx, 0.05, tz)
     }
   }
 
@@ -546,7 +551,7 @@ export class SnowGame {
 
   // ---------- UI ----------
   private snapshot(): UiSnapshot {
-    const pbKey = `wtsk:pb:${this.variant.id}`
+    const pbKey = `wtsk:pb:${routesData.routes[0].id}:${this.variant.id}:${this.daily ? "daily" : "story"}`
     const best = lsGet<number | null>(pbKey, null)
     return {
       state: this.state,
@@ -602,6 +607,7 @@ export class SnowGame {
     }
     el.addEventListener('contextmenu', (e) => e.preventDefault())
     el.addEventListener('webglcontextlost', this.onContextLost, false)
+    el.addEventListener('webglcontextrestored', this.onContextRestored, false)
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
     window.addEventListener('blur', this.onBlur)
@@ -612,8 +618,31 @@ export class SnowGame {
   /** Exposed for screenshot/verification tooling only. */
   readonly THREE = { Raycaster: THREE.Raycaster, Vector2: THREE.Vector2, Vector3: THREE.Vector3 }
 
+  private contextOverlay: HTMLButtonElement | null = null
+
   private onContextLost = (e: Event): void => {
     e.preventDefault()
+    this.onBlur()
+    if (!this.contextOverlay) {
+      const button = document.createElement('button')
+      button.type = 'button'
+      button.style.cssText = 'position:fixed;inset:0;z-index:9999;width:100%;background:#0d1526;color:#e8f1f7;border:0;font:inherit;touch-action:manipulation'
+      button.onclick = () => {
+        button.remove()
+        this.contextOverlay = null
+      }
+      this.container.appendChild(button)
+      this.contextOverlay = button
+    }
+    this.contextOverlay.disabled = true
+    this.contextOverlay.textContent = 'Restoring graphics…'
+  }
+
+  private onContextRestored = (): void => {
+    if (!this.contextOverlay) return
+    this.contextOverlay.textContent = 'Tap to continue'
+    this.contextOverlay.disabled = false
+    this.contextOverlay.focus()
   }
 
   private onBlur = (): void => {
@@ -1025,7 +1054,6 @@ export class SnowGame {
     this.nimu.group.rotation.set(0, this.facing, 0)
     this.nimu.group.scale.setScalar(1)
     this.target = null
-    this.shuffleHazards()
     this.pushUi()
   }
 
@@ -1085,7 +1113,7 @@ export class SnowGame {
   private finishRun(): void {
     this.state = 'RESULTS'
     this.memoryActive = false
-    const pbKey = `wtsk:pb:${this.variant.id}`
+    const pbKey = `wtsk:pb:${routesData.routes[0].id}:${this.variant.id}:${this.daily ? "daily" : "story"}`
     const prev = lsGet<number | null>(pbKey, null)
     let delta: number | null = null
     let best = prev
@@ -1112,6 +1140,7 @@ export class SnowGame {
     if (this.disposed) return
     this.raf = requestAnimationFrame(this.loop)
     const rawDt = this.clock.getDelta()
+    if (this.contextOverlay) return
     const dt = Math.min(rawDt, 0.05)
     this.elapsed += dt
 
@@ -1184,7 +1213,7 @@ export class SnowGame {
     }
 
     this.updateParticles(dt)
-    this.world.update(dt, this.elapsed, this.variant.whiteout, this.variant.lanternScale)
+    this.world.update(dt, this.elapsed, this.variant.whiteout, this.variant.lanternScale, this.camera.position.x, this.camera.position.z)
 
     this.shard.update(this.elapsed)
     if (!this.nimu.group.visible) {
@@ -1707,6 +1736,9 @@ export class SnowGame {
     el.removeEventListener('pointerup', this.onPointerUp)
     el.removeEventListener('pointercancel', this.onPointerUp)
     el.removeEventListener('webglcontextlost', this.onContextLost)
+    el.removeEventListener('webglcontextrestored', this.onContextRestored)
+    this.contextOverlay?.remove()
+    this.contextOverlay = null
     window.removeEventListener('resize', this.onResize)
     window.removeEventListener('keydown', this.onKeyDown)
     window.removeEventListener('keyup', this.onKeyUp)
