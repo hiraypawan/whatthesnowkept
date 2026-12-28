@@ -20,6 +20,8 @@ export const SHARE_LINE = 'The snow kept their footprints.'
 export interface UiSnapshot {
   state: GameState
   variantName: string
+  dailyRouteName?: string
+  daily?: boolean
   memories: number[]
   memoryIndex: number
   quote: string
@@ -80,7 +82,13 @@ function easeOut(t: number): number {
   return 1 - (1 - t) * (1 - t)
 }
 
+function routeForDay(day: number) {
+  const routes = routesData.routes
+  return routes[((day % routes.length) + routes.length) % routes.length]
+}
+
 export class SnowGame {
+  private readonly route: (typeof routesData.routes)[number]
   private container: HTMLElement
   private renderer: THREE.WebGLRenderer
   private scene: THREE.Scene
@@ -241,16 +249,16 @@ export class SnowGame {
 
   private tmpV = new THREE.Vector3()
 
-  constructor(container: HTMLElement, onUi: (ui: UiSnapshot) => void) {
+  constructor(container: HTMLElement, onUi: (ui: UiSnapshot) => void, daily = false, dayIndex = Math.floor(Date.now() / 86400000)) {
     this.container = container
     this.onUi = onUi
 
-    const dayIndex = Math.floor(Date.now() / 86400000)
+    this.daily = daily
     this.dayIndex = dayIndex
     this.variantIndex = ((dayIndex % variantsData.length) + variantsData.length) % variantsData.length
     this.variant = variantsData[this.variantIndex]
 
-    const route = routesData.routes[0]
+    const route = this.route = daily ? routeForDay(dayIndex) : routesData.routes[0]
     this.mainPts = sampleCurve(route.main as Array<[number, number]>, 46)
     this.lanternPts = sampleCurve(route.lantern as Array<[number, number]>, 30)
     this.shortcutPts = sampleCurve(route.shortcut as Array<[number, number]>, 30)
@@ -490,7 +498,7 @@ export class SnowGame {
     const scale = this.variant.hazardScale
     const positions: Array<[number, number]> = this.hazardBase.map(([x, z]) => [x, z])
     if (scale > 1.5) {
-      positions.push([1.2, -23.2], [2.6, -25.0])
+      positions.push(...(this.route.extraHazards as Array<[number, number]>))
     }
     for (const [index, [baseX, baseZ]] of positions.entries()) {
       const unit = (axis: number): number => {
@@ -526,7 +534,7 @@ export class SnowGame {
   }
 
   private buildMounds(): void {
-    const route = routesData.routes[0]
+    const route = this.route
     const moundGeo = new THREE.SphereGeometry(0.78, 16, 12, 0, Math.PI * 2, 0, Math.PI / 2)
     const glowTex = makeGlowTexture()
     route.mounds.forEach((m, i) => {
@@ -565,11 +573,13 @@ export class SnowGame {
 
   // ---------- UI ----------
   private snapshot(): UiSnapshot {
-    const pbKey = `wtsk:pb:${routesData.routes[0].id}:${this.variant.id}:${this.daily ? "daily" : "story"}`
+    const pbKey = `wtsk:pb:${this.route.id}:${this.variant.id}:${this.daily ? "daily" : "story"}`
     const best = lsGet<number | null>(pbKey, null)
     return {
       state: this.state,
       variantName: this.variant.name,
+      dailyRouteName: routeForDay(this.dayIndex).name,
+      daily: this.daily,
       memories: [...this.memories],
       memoryIndex: this.memoryIndex,
       quote: this.memoryQuote,
@@ -1134,7 +1144,7 @@ export class SnowGame {
   private finishRun(): void {
     this.state = 'RESULTS'
     this.memoryActive = false
-    const pbKey = `wtsk:pb:${routesData.routes[0].id}:${this.variant.id}:${this.daily ? "daily" : "story"}`
+    const pbKey = `wtsk:pb:${this.route.id}:${this.variant.id}:${this.daily ? "daily" : "story"}`
     const prev = lsGet<number | null>(pbKey, null)
     let delta: number | null = null
     let best = prev
@@ -1600,10 +1610,14 @@ export class SnowGame {
     return this.carrying ? this.tmpV2.set(-5.2, 0, -41.0) : this.tmpV2.set(-2.6, 0, -38.7)
   }
 
-  startDaily(): void {
-    if (!lsGet<boolean>('wtsk:campaign-finished', false)) return
-    this.daily = true
-    this.startRun()
+  startDaily(): SnowGame {
+    if (!lsGet<boolean>('wtsk:campaign-finished', false)) return this
+    if (this.daily) { this.retryRun(); return this }
+    this.dispose()
+    const game = new SnowGame(this.container, this.onUi, true, this.dayIndex)
+    game.audio.unlock()
+    game.startRun()
+    return game
   }
 
   private updateFail(dt: number): void {
@@ -1702,7 +1716,7 @@ export class SnowGame {
   }
 
   retryRun(): void {
-    this.daily = false
+    this.audio.unlock()
     this.startRun()
   }
 
@@ -1772,6 +1786,7 @@ export class SnowGame {
     this.nimu.dispose()
     this.audio.dispose()
     this.renderer.dispose()
+    this.renderer.forceContextLoss()
     if (el.parentElement === this.container) this.container.removeChild(el)
   }
 }
