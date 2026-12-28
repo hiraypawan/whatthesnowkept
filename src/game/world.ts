@@ -53,7 +53,7 @@ export interface World {
   caveGlow: THREE.PointLight
   sparkles: THREE.Points
   snow: THREE.Points
-  update: (dt: number, t: number, whiteout: number, lanternScale?: number) => void
+  update: (dt: number, t: number, whiteout: number, lanternScale?: number, centerX?: number, centerZ?: number) => void
   terrainY: (x: number, z: number) => number
 }
 
@@ -473,17 +473,20 @@ export function createWorld(scene: THREE.Scene, lanternPath: THREE.Vector3[], sh
   scene.add(sparkles)
 
   // ---------- falling snow ----------
-  const snowCount = 620
+  const snowCount = 320
   const nPos = new Float32Array(snowCount * 3)
+  const nSize = new Float32Array(snowCount)
   const nSpeed = new Float32Array(snowCount)
   for (let i = 0; i < snowCount; i++) {
     nPos[i * 3] = (rng() - 0.5) * 40
     nPos[i * 3 + 1] = rng() * 14
     nPos[i * 3 + 2] = 10 - rng() * 62
+    nSize[i] = 0.55 + rng() * 1.15
     nSpeed[i] = 0.5 + rng() * 1.1
   }
   const nGeo = new THREE.BufferGeometry()
   nGeo.setAttribute('position', new THREE.BufferAttribute(nPos, 3))
+  nGeo.setAttribute('flakeSize', new THREE.BufferAttribute(nSize, 1))
   const snowMatP = new THREE.PointsMaterial({
     map: makeSparkTexture(),
     color: '#eaf4ff',
@@ -494,12 +497,16 @@ export function createWorld(scene: THREE.Scene, lanternPath: THREE.Vector3[], sh
     blending: THREE.AdditiveBlending,
     sizeAttenuation: true,
   })
+  snowMatP.onBeforeCompile = (shader) => {
+    shader.vertexShader = 'attribute float flakeSize;\n' + shader.vertexShader.replace('gl_PointSize = size;', 'gl_PointSize = size * flakeSize;')
+  }
   const snow = new THREE.Points(nGeo, snowMatP)
+  snow.frustumCulled = false
   scene.add(snow)
 
   const dummy2 = new THREE.Object3D()
 
-  const update = (dt: number, t: number, whiteout: number, lanternScale = 1): void => {
+  const update = (dt: number, t: number, whiteout: number, lanternScale = 1, centerX = 0, centerZ = -10): void => {
     // pine sway
     for (let i = 0; i < treeCount; i++) {
       const d = treeData[i] ?? { x: 0, z: 0, s: 1, phase: 0 }
@@ -523,19 +530,25 @@ export function createWorld(scene: THREE.Scene, lanternPath: THREE.Vector3[], sh
 
     // snow fall
     const arr = nGeo.attributes.position.array as Float32Array
-    const gust = 0.7 + Math.sin(t * 0.6) * 0.4
+    const gust = 0.5 + 0.35 * Math.sin(t * 0.61) + 0.15 * Math.sin(t * 1.23)
+    const angle = t * 0.18
+    const windX = Math.cos(angle) * gust * (0.9 + whiteout * 2)
+    const windZ = Math.sin(angle) * gust * (0.9 + whiteout * 2)
     for (let i = 0; i < snowCount; i++) {
-      arr[i * 3 + 1] -= nSpeed[i] * dt * (0.6 + whiteout * 1.4)
-      arr[i * 3] += Math.sin(t * 0.8 + i) * dt * 0.35 * gust
-      if (arr[i * 3 + 1] < 0) {
-        arr[i * 3 + 1] = 13
-        arr[i * 3] = (Math.random() - 0.5) * 40
-        arr[i * 3 + 2] = 10 - Math.random() * 62
-      }
+      const j = i * 3
+      let x = arr[j] + (windX + Math.sin(t * 1.4 + i) * 0.3) * dt
+      let z = arr[j + 2] + (windZ + Math.cos(t * 1.1 + i) * 0.22) * dt
+      let y = arr[j + 1] - nSpeed[i] * dt * (0.8 + gust * 0.55 + whiteout)
+      if (x < centerX - 20 || x >= centerX + 20) x -= 40 * Math.floor((x - centerX + 20) / 40)
+      if (z < centerZ - 23 || z >= centerZ + 23) z -= 46 * Math.floor((z - centerZ + 23) / 46)
+      if (y < 0) y += 14
+      arr[j] = x
+      arr[j + 1] = y
+      arr[j + 2] = z
     }
     nGeo.attributes.position.needsUpdate = true
     snowMatP.opacity = 0.45 + whiteout * 0.4
-    snowMatP.size = 0.09 + whiteout * 0.3
+    snowMatP.size = 0.085 + whiteout * 0.1
 
     // sparkle twinkle
     sparkMat.opacity = 0.38 + Math.sin(t * 1.7) * 0.12
