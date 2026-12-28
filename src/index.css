@@ -833,3 +833,48 @@ body,
     display: none;
   }
 }
+/* ---------- TITLE PLAY / DAILY BUTTONS ---------- */
+.title-play {
+  display: block;
+  margin: 22px auto 0;
+  padding: 13px 46px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 178, 94, 0.75);
+  background: linear-gradient(180deg, rgba(255, 178, 94, 0.96), rgba(230, 138, 58, 0.96));
+  color: #1a1208;
+  font-size: 13px;
+  font-weight: 700;
+  letter-spacing: 0.3em;
+  cursor: pointer;
+  pointer-events: auto;
+  box-shadow: 0 10px 34px rgba(255, 178, 94, 0.35);
+  transition: transform 0.15s ease, box-shadow 0.2s ease;
+}
+
+.title-play:hover {
+  transform: translateY(-1px);
+  box-shadow: 0 14px 40px rgba(255, 178, 94, 0.5);
+}
+
+.title-play:active {
+  transform: translateY(1px);
+}
+
+.daily-btn {
+  margin-top: 6px;
+  padding: 7px 18px;
+  border-radius: 999px;
+  border: 1px solid rgba(255, 178, 94, 0.6);
+  background: rgba(13, 21, 38, 0.6);
+  color: var(--amber);
+  font-size: 10px;
+  letter-spacing: 0.22em;
+  cursor: pointer;
+  pointer-events: auto;
+  transition: border-color 0.2s ease, color 0.2s ease;
+}
+
+.daily-btn:hover {
+  border-color: rgba(255, 178, 94, 0.95);
+  color: #ffd9a8;
+}

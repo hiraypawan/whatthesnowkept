@@ -681,6 +681,14 @@ export class SnowGame {
    *   WASD / arrows walk · Shift sprint · Space jump · E dig · R retry · Esc title
    */
   private onKeyDown = (e: KeyboardEvent): void => {
+    if (this.state === 'TITLE' && !this.hintOpen) {
+      const k0 = e.key.toLowerCase()
+      if (k0 === 'enter' || k0 === ' ') {
+        e.preventDefault()
+        this.startStory()
+      }
+      return
+    }
     if (this.state !== 'RUN' || this.hintOpen) return
     const k = e.key.toLowerCase()
     if (!['w','a','s','d','arrowup','arrowleft','arrowdown','arrowright'].includes(k)) return
@@ -1718,6 +1726,12 @@ export class SnowGame {
   retryRun(): void {
     this.audio.unlock()
     this.startRun()
+  }
+
+  /** Start the story from the title screen (button, Enter or Space). */
+  startStory(): void {
+    this.audio.unlock()
+    if (this.state === 'TITLE') this.startRun()
   }
 
   toTitle(): void {
