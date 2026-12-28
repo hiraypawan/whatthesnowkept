@@ -1,3 +1,6 @@
+- Never expose the whole THREE namespace on a debug hook (`readonly THREE = THREE`): it retains every export and defeats tree-shaking (+177 kB / +46 kB gzip). Expose only the classes the tooling needs.
+- `test/qa.mjs` walkTo: a click is raycast onto the GROUND, so the hit lands past the projected point (and off a 390px mobile viewport) — re-aim from the current position at a fraction of the remaining distance, never at the full waypoint.
+
 <!-- SC:AUTO-HANDOVER (rewritten on each compaction) -->
 ## Last compact handover
 

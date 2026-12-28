@@ -3,3 +3,4 @@ dist/
 .freepi/
 *.log
 .DS_Store
+.vercel
