@@ -5,9 +5,9 @@ import { GameAudio, vibrate } from './audio'
 import { createChildSilhouette, createNimu, createShard, type ChildSilhouette, type Nimu, type Shard } from './actors'
 import { createWorld, distToPath, sampleCurve, type World } from './world'
 import { makeFootprintTexture, makeGlowTexture } from './textures'
-import { getBoard, submitRun, type BoardRow } from './leaderboard'
+import type { BoardRow } from './leaderboard'
 
-export type GameState = 'TITLE' | 'RUN' | 'MEMORY' | 'ENDING' | 'RESULTS'
+export type GameState = 'TITLE' | 'REVEAL' | 'RUN' | 'MEMORY' | 'ENDING' | 'RESULTS'
 
 export const MEMORY_LINES = [
   'This way, big friend. Almost home.',
@@ -115,6 +115,10 @@ export class SnowGame {
   private memories: number[] = lsGet<number[]>(LS_MEM, [])
   private seen: number[] = lsGet<number[]>(LS_SEEN, [])
   private memoryIndex = 0
+  private chapter = 0
+  private carrying = false
+  private daily = false
+  private storyMarker = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowTexture(), depthWrite: false, transparent: true, blending: THREE.AdditiveBlending }))
   private memoryT = 0
   private memoryQuote = ''
   private memoryActive = false
@@ -268,6 +272,8 @@ export class SnowGame {
     container.appendChild(this.renderer.domElement)
 
     this.scene = new THREE.Scene()
+    this.storyMarker.visible = false
+    this.scene.add(this.storyMarker)
     this.scene.background = new THREE.Color('#1B2A4A')
     this.scene.fog = new THREE.FogExp2('#1B2A4A', this.variant.fog)
 
@@ -368,13 +374,13 @@ export class SnowGame {
     // warden eye at cave
     this.wardenEye = new THREE.Mesh(
       new THREE.SphereGeometry(0.42, 16, 12),
-      new THREE.MeshBasicMaterial({ color: '#8ffbf2' }),
+      new THREE.MeshBasicMaterial({ color: '#ffb25e' }),
     )
     this.wardenEye.position.set(-5.2, 1.5, -42.0)
     this.wardenEye.visible = false
     this.scene.add(this.wardenEye)
     this.wardenEyeGlow = new THREE.Sprite(
-      new THREE.SpriteMaterial({ map: makeGlowTexture('rgba(140,255,248,1)', 'rgba(46,139,139,0)'), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }),
+      new THREE.SpriteMaterial({ map: makeGlowTexture('rgba(255,178,94,1)', 'rgba(255,130,55,0)'), transparent: true, opacity: 0, blending: THREE.AdditiveBlending, depthWrite: false }),
     )
     this.wardenEyeGlow.position.copy(this.wardenEye.position)
     this.wardenEyeGlow.scale.setScalar(5)
@@ -554,7 +560,7 @@ export class SnowGame {
       pbDelta: null,
       hint: this.hintOpen,
       endingCard: this.endingCard,
-      board: getBoard(this.dayIndex, this.variant.id),
+      board: [],
       boardRank: null,
       mission: {
         title:
@@ -595,7 +601,6 @@ export class SnowGame {
       this.resizeObserver.observe(this.container)
     }
     el.addEventListener('contextmenu', (e) => e.preventDefault())
-    el.addEventListener('wheel', this.onWheel, { passive: false })
     el.addEventListener('webglcontextlost', this.onContextLost, false)
     window.addEventListener('keydown', this.onKeyDown)
     window.addEventListener('keyup', this.onKeyUp)
@@ -623,48 +628,12 @@ export class SnowGame {
    *   WASD / arrows walk · Shift sprint · Space jump · E dig · R retry · Esc title
    */
   private onKeyDown = (e: KeyboardEvent): void => {
-    const t = e.target as HTMLElement | null
-    if (t && (t.tagName === 'INPUT' || t.tagName === 'TEXTAREA' || t.isContentEditable)) return
+    if (this.state !== 'RUN' || this.hintOpen) return
     const k = e.key.toLowerCase()
-
-    if (k === 'w' || k === 'a' || k === 's' || k === 'd' ||
-        k === 'arrowup' || k === 'arrowleft' || k === 'arrowdown' || k === 'arrowright') {
-      if (this.state === 'TITLE') this.startRun()
-      this.keys.add(k)
-      this.inputMode = 'keys'
-      this.target = null
-      this.audio.unlock()
-      e.preventDefault()
-      return
-    }
-    if (k === 'shift') {
-      this.sprinting = true
-      this.inputMode = 'keys'
-      return
-    }
-    if (e.code === 'Space' || k === ' ') {
-      e.preventDefault()
-      this.audio.unlock()
-      if (this.state === 'TITLE') { this.startRun(); return }
-      if (this.state === 'MEMORY') { if (this.memoryT > 0.8) this.finishMemory(); return }
-      if (this.state === 'RESULTS') { this.startRun(); return }
-      if (this.hintOpen) { this.retryFromFail(); return }
-      if (this.state === 'RUN') this.jumpBuf = 0.16
-      return
-    }
-    if (k === 'e') {
-      this.audio.unlock()
-      if (this.state === 'TITLE') { this.startRun(); return }
-      if (this.state === 'RUN') this.digNearestMound()
-      return
-    }
-    if (k === 'r') {
-      if (this.hintOpen) this.retryFromFail()
-      return
-    }
-    if (k === 'escape') {
-      if (this.state === 'RUN') this.toTitle()
-    }
+    if (!['w','a','s','d','arrowup','arrowleft','arrowdown','arrowright'].includes(k)) return
+    this.keys.add(k)
+    this.target = null
+    e.preventDefault()
   }
 
   private onKeyUp = (e: KeyboardEvent): void => {
@@ -766,164 +735,67 @@ export class SnowGame {
   }
   private pointerNdc = new THREE.Vector2()
 
-  private onWheel = (e: WheelEvent): void => {
-    e.preventDefault()
-    this.audio.unlock()
-    this.camZoomT = Math.max(0.5, Math.min(1.75, this.camZoomT * Math.exp(e.deltaY * 0.0012)))
-  }
-
-  private pinchDistance(): number {
-    const pts = [...this.pointers.values()]
-    if (pts.length < 2) return 0
-    return Math.hypot(pts[0].x - pts[1].x, pts[0].y - pts[1].y)
+  private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
+  private aim(e: PointerEvent): void {
+    this.setPointerNdc(e)
+    this.raycaster.setFromCamera(this.pointerNdc, this.camera)
+    const hit = this.raycaster.ray.intersectPlane(this.groundPlane, this.tmpV2)
+    if (hit) this.target = new THREE.Vector3(hit.x, 0, hit.z)
   }
 
   private onPointerDown = (e: PointerEvent): void => {
+    if (!e.isPrimary || e.button !== 0 || this.pointerId !== null) return
     this.audio.unlock()
-    this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-    if (this.pointers.size === 2) {
-      // two fingers: pinch zoom + two-finger orbit, cancel any active gesture
-      this.pinchDist = this.pinchDistance()
-      this.pointerId = null
-      this.pointerMode = 'none'
-      this.activeMound = null
-      this.pointerLocked = false
-      this.lastPX = e.clientX
-      this.lastPY = e.clientY
-      return
-    }
-    if (this.pointers.size > 2) return
-    if (this.pointerId !== null) return // ignore multi-touch secondary pointers
-    this.pointerId = e.pointerId
-    this.downX = e.clientX
-    this.downY = e.clientY
-    this.lastPX = e.clientX
-    this.lastPY = e.clientY
-    this.pointerLocked = false
-    this.pointerMode = 'none'
-    this.activeMound = null
-
-    // right mouse / middle mouse always orbits the camera
-    if (e.button === 2 || e.button === 1) {
-      this.pointerMode = 'move'
-      this.pointerLocked = true
-      return
-    }
-
-    if (this.state === 'TITLE') {
-      this.startRun()
-      return
-    }
+    if (this.state === 'TITLE') { this.startRun(); return }
     if (this.state === 'MEMORY') {
-      if (this.memoryT > 0.8) this.finishMemory()
+      if (this.seen.includes(this.memoryIndex) && this.memoryT > 0.8) this.finishMemory()
       return
     }
-    if (this.hintOpen) {
-      this.retryFromFail()
-      return
-    }
-    if (this.state !== 'RUN') return
-
-    // test mound hit
+    if (this.hintOpen) { this.retryFromFail(); return }
+    if ((this.state !== 'RUN' && this.state !== 'REVEAL') || this.failing) return
+    this.pointerId = e.pointerId
+    this.renderer.domElement.setPointerCapture(e.pointerId)
+    this.downX = this.lastPX = e.clientX
+    this.downY = this.lastPY = e.clientY
+    this.pointerLocked = false
     this.setPointerNdc(e)
     this.raycaster.setFromCamera(this.pointerNdc, this.camera)
-    const hitMounds = this.raycaster.intersectObjects(this.moundMeshes, false)
-    if (hitMounds.length > 0) {
-      const idx = hitMounds[0].object.userData.moundIndex as number
-      const m = this.mounds[idx]
-      if (m && !m.done) {
-        this.pointerMode = 'dig'
-        this.activeMound = m
-        return
+    const hits = this.raycaster.intersectObjects(this.moundMeshes, false)
+    this.activeMound = null
+    for (const hit of hits) {
+      const mound = this.mounds[hit.object.userData.moundIndex as number]
+      if (mound && !mound.done && (this.state === 'RUN' || mound.reveals === 'main')) {
+        this.activeMound = mound
+        break
       }
     }
-    // tap on the snow does nothing — movement is WASD/arrows only.
-    // Dragging still orbits the camera (pointerMode 'move').
-    this.pointerMode = 'move'
+    this.pointerMode = this.activeMound ? 'dig' : 'move'
+    if (this.activeMound) this.target = null
+    else if (this.state === 'RUN') this.aim(e)
   }
-  private groundPlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), 0)
 
   private onPointerMove = (e: PointerEvent): void => {
-    if (this.pointers.has(e.pointerId)) this.pointers.set(e.pointerId, { x: e.clientX, y: e.clientY })
-    if (this.pointers.size >= 2) {
-      // pinch zoom + two-finger orbit (any state, so it works everywhere)
-      const d = this.pinchDistance()
-      if (this.pinchDist > 0 && d > 0) {
-        this.camZoomT = Math.max(0.5, Math.min(1.75, this.camZoomT * (this.pinchDist / d)))
-      }
-      this.pinchDist = d
-      const mdx = e.clientX - this.lastPX
-      const mdy = e.clientY - this.lastPY
-      this.lastPX = e.clientX
-      this.lastPY = e.clientY
-      this.camYawT -= mdx * 0.004
-      this.camPitchT = Math.max(-0.25, Math.min(0.6, this.camPitchT + mdy * 0.003))
-      if (Math.abs(mdx) + Math.abs(mdy) > 1) this.orbitHoldT = 2.4
-      return
-    }
-    if (e.pointerId !== this.pointerId) return
-    if (this.state !== 'RUN' || this.hintOpen) return
-    const dx = e.clientX - this.downX
-    const dy = e.clientY - this.downY
-    const dist = Math.hypot(dx, dy)
-    if (!this.pointerLocked) {
-      if (dist > 8) {
-        this.pointerLocked = true
-      } else {
-        return
-      }
-    }
-    if (this.pointerMode === 'dig' && this.activeMound) {
-      const moveDist = Math.hypot(e.clientX - this.lastPX, e.clientY - this.lastPY)
-      this.lastPX = e.clientX
-      this.lastPY = e.clientY
-      if (!this.activeMound.done) {
-        this.activeMound.progress = Math.min(1, this.activeMound.progress + moveDist / 300)
-        if (moveDist > 4 && Math.random() < 0.35) {
-          this.spawnPoof(this.activeMound.mesh.position.x, 0.25, this.activeMound.mesh.position.z, 1)
-        }
-        if (this.activeMound.progress >= 1) this.completeMound(this.activeMound)
-      }
-      return
-    }
-    if (this.pointerMode === 'move') {
-      // drag = orbit the camera around Nimu
-      const mdx = e.clientX - this.lastPX
-      const mdy = e.clientY - this.lastPY
-      this.lastPX = e.clientX
-      this.lastPY = e.clientY
-      this.camYawT -= mdx * 0.006
-      this.camPitchT = Math.max(-0.25, Math.min(0.6, this.camPitchT + mdy * 0.004))
-      if (Math.abs(mdx) + Math.abs(mdy) > 1) this.orbitHoldT = 2.4
-    }
+    if (e.pointerId !== this.pointerId || this.failing) return
+    if (!this.pointerLocked && Math.hypot(e.clientX - this.downX, e.clientY - this.downY) < 8) return
+    this.pointerLocked = true
+    const mound = this.activeMound
+    if (this.pointerMode === 'dig' && mound && !mound.done) {
+      mound.progress = Math.min(1, mound.progress + Math.hypot(e.clientX - this.lastPX, e.clientY - this.lastPY) / 100)
+      if (mound.progress >= 1) this.completeMound(mound)
+    } else if (this.pointerMode === 'move' && this.state === 'RUN') this.aim(e)
+    this.lastPX = e.clientX
+    this.lastPY = e.clientY
   }
 
   private onPointerUp = (e: PointerEvent): void => {
-    this.pointers.delete(e.pointerId)
-    if (this.pointers.size < 2) {
-      this.pinchDist = 0
-      const pts = [...this.pointers.values()]
-      if (pts.length === 1) {
-        this.lastPX = pts[0].x
-        this.lastPY = pts[0].y
-      }
-    }
     if (e.pointerId !== this.pointerId) return
-    const wasMode = this.pointerMode
-    const wasLocked = this.pointerLocked
     const mound = this.activeMound
+    const tap = !this.pointerLocked && e.type === 'pointerup'
     this.pointerId = null
     this.pointerMode = 'none'
     this.activeMound = null
     this.pointerLocked = false
-
-    if (this.state === 'RUN' && !this.hintOpen && wasMode === 'dig' && mound && !mound.done) {
-      if (!wasLocked) {
-        // tap: single dig pass (two taps finish a mound)
-        mound.progress = Math.min(1, mound.progress + 0.5)
-      }
-      if (mound.progress >= 1) this.completeMound(mound)
-    }
+    if (tap && mound && !mound.done && (this.state === 'RUN' || this.state === 'REVEAL')) this.digOnce(mound)
   }
 
   private completeMound(m: Mound): void {
@@ -942,6 +814,7 @@ export class SnowGame {
       this.revealList('main')
       if (!this.firstDig) {
         this.firstDig = true
+        if (this.state === 'REVEAL') this.state = 'RUN'
         this.startChildRun(this.mainPts)
       }
     } else if (m.reveals === 'lantern') {
@@ -1059,7 +932,9 @@ export class SnowGame {
   // ---------- run flow ----------
   private startRun(): void {
     document.getElementById('game-canvas-wrap')?.classList.remove('desat')
-    this.state = 'RUN'
+    this.state = 'REVEAL'
+    this.chapter = 0
+    this.carrying = false
     this.runTime = 0
     this.pos.copy(this.startPos)
     this.pos.y = this.world.terrainY(this.pos.x, this.pos.z)
@@ -1157,13 +1032,13 @@ export class SnowGame {
   private startMemory(): void {
     this.target = null
     this.state = 'MEMORY'
-    this.memoryIndex = Math.min(2, this.memories.length)
+    this.memoryIndex = this.chapter
     this.memoryQuote = MEMORY_LINES[this.memoryIndex]
     this.memoryT = 0
     this.memoryActive = true
     this.audio.memorySwell()
     // silhouette replays along the main path
-    this.childRunPts = this.mainPts
+    this.childRunPts = this.chapter === 0 ? this.mainPts.slice(-12) : this.chapter === 1 ? this.lanternPts.slice(-12).reverse() : [this.pos.clone(), this.wardenEye.position.clone().setY(0)]
     this.childRunT = 0
     this.child.group.visible = true
     this.pushUi()
@@ -1181,11 +1056,9 @@ export class SnowGame {
     }
     this.child.group.visible = false
     this.childRunT = -1
-    if (this.memories.length >= 3) {
-      this.startEnding()
-    } else {
-      this.finishRun()
-    }
+    this.chapter++
+    this.state = 'RUN'
+    this.pushUi()
   }
 
   private startEnding(): void {
@@ -1223,14 +1096,14 @@ export class SnowGame {
     } else {
       delta = this.runTime - prev
     }
-    const lb = submitRun(this.dayIndex, this.variant.id, this.runTime)
+    if (!this.daily) lsSet('wtsk:campaign-finished', true)
     this.pushUi({
       state: 'RESULTS',
       time: this.runTime,
       best,
       pbDelta: delta,
-      board: lb.rows,
-      boardRank: lb.rank,
+      board: [],
+      boardRank: null,
     })
   }
 
@@ -1244,12 +1117,10 @@ export class SnowGame {
 
     if (this.hitstop > 0) {
       this.hitstop -= dt
-      this.updateGuide(dt)
       this.renderer.render(this.scene, this.camera)
       return
     }
 
-    this.updateGuide(dt)
 
     if (this.state === 'RUN') {
       if (this.failing) this.updateFail(dt)
@@ -1265,6 +1136,12 @@ export class SnowGame {
     }
     if (this.state === 'RUN') this.updateChildRun(dt)
 
+    this.storyMarker.visible = this.state === 'RUN' && this.revealedMain && !this.hintOpen
+    if (this.storyMarker.visible) {
+      const goal = this.storyGoal()
+      this.storyMarker.position.set(goal.x, this.world.terrainY(goal.x, goal.z) + 0.65, goal.z)
+      this.storyMarker.scale.setScalar(1.4 + 0.25 * Math.sin(this.elapsed * 4))
+    }
     // footprints
     if (this.state !== 'TITLE' || true) {
       if (this.fpDirty) this.applyFootprintMatrices()
@@ -1422,49 +1299,18 @@ export class SnowGame {
       this.camera.lookAt(this.camTarget)
       return
     }
-    // GTA-style third-person chase camera:
-    // orbit around Nimu, slight over-the-shoulder offset, soft auto-align behind heading.
-    if (this.moving && this.orbitHoldT <= 0) {
-      const yawBehind = Math.atan2(-Math.sin(this.facing), -Math.cos(this.facing))
-      let dYaw = yawBehind - this.camYawT
-      while (dYaw > Math.PI) dYaw -= Math.PI * 2
-      while (dYaw < -Math.PI) dYaw += Math.PI * 2
-      this.camYawT += dYaw * Math.min(1, dt * 1.1)
-    }
-    const dist = 5.0 * this.camZoom
-    const pitch = this.camPitch - 0.16
-    const cp = Math.cos(pitch)
-    const sp = Math.sin(pitch)
-    const orbitX = Math.sin(this.camYaw) * cp * dist
-    const orbitZ = Math.cos(this.camYaw) * cp * dist
-    const orbitY = 1.9 * this.camZoom + sp * dist
-    // shoulder offset perpendicular to view direction (subtle cinematic framing)
-    const side = 0.42 * this.camZoom
-    const shX = Math.cos(this.camYaw) * side
-    const shZ = -Math.sin(this.camYaw) * side
-    const camFloor = this.world.terrainY(this.pos.x + orbitX + shX, this.pos.z + orbitZ + shZ) + 0.95
-    const desired = this.tmpV.set(this.pos.x + orbitX + shX, Math.max(camFloor, this.pos.y + orbitY), this.pos.z + orbitZ + shZ)
-
-    const fx = Math.sin(this.facing)
-    const fz = Math.cos(this.facing)
-    const lookAhead = 1.15
-    const k = 1 - Math.pow(1 - 0.1, dt * 60)
-    this.camera.position.x += (desired.x - this.camera.position.x) * k
-    this.camera.position.y += (desired.y - this.camera.position.y) * k
-    this.camera.position.z += (desired.z - this.camera.position.z) * k
-    const tx = this.pos.x + fx * lookAhead * this.speed01
-    const tz = this.pos.z + fz * lookAhead * this.speed01
-    this.camTarget.x += (tx - this.camTarget.x) * k
-    this.camTarget.y += (0.92 - this.camTarget.y) * k
-    this.camTarget.z += (tz - this.camTarget.z) * k
-    this.camera.position.x += shx
-    this.camera.position.y += shy
-    this.camera.lookAt(this.camTarget.x + shx, this.camTarget.y + shy, this.camTarget.z)
+    const k = 1 - Math.pow(0.92, dt * 60)
+    const focusX = this.pos.x
+    const focusZ = this.pos.z - 2.1
+    if (Math.abs(this.camTarget.x - focusX) > 0.13) this.camTarget.x += (focusX - this.camTarget.x) * k
+    if (Math.abs(this.camTarget.z - focusZ) > 0.13) this.camTarget.z += (focusZ - this.camTarget.z) * k
+    this.camTarget.y += (this.pos.y + 0.45 - this.camTarget.y) * k
+    this.camera.position.set(this.camTarget.x + 3.8 + shx, this.camTarget.y + 9.4 + shy, this.camTarget.z + 9)
+    this.camera.lookAt(this.camTarget)
   }
 
   private updateRun(dt: number): void {
     this.runTime += dt
-    this.updateGuide(dt)
 
     // hold-to-dig assist
     if (this.pointerId !== null && this.pointerMode === 'dig' && this.activeMound && this.pointerLocked && !this.activeMound.done) {
@@ -1678,12 +1524,36 @@ export class SnowGame {
       }
     }
 
-    // cabin reach
-    const cdx = this.cabinPos.x - this.pos.x
-    const cdz = this.cabinPos.y + 1.0 - this.pos.z
-    if (cdx * cdx + cdz * cdz < 1.5 && !this.failing) {
-      this.startMemory()
+    if (this.failing || !this.revealedMain) return
+    const goal = this.storyGoal()
+    if (Math.hypot(goal.x - this.pos.x, goal.z - this.pos.z) > 1.18) return
+    if (this.daily) { this.finishRun(); return }
+    if (this.chapter < 3) { this.startMemory(); return }
+    if (!this.carrying) {
+      this.carrying = true
+      this.target = null
+      this.audio.chime()
+    } else {
+      this.target = null
+      this.startEnding()
     }
+  }
+
+  private storyGoal(): THREE.Vector3 {
+    const c = this.cabinPos
+    if (this.chapter === 0 || this.daily) return this.tmpV2.set(c.x, 0, c.y + 1)
+    if (this.chapter === 1) {
+      const p = this.lanternPts[Math.floor(this.lanternPts.length * 0.72)]
+      return this.tmpV2.copy(p)
+    }
+    if (this.chapter === 2) return this.tmpV2.set(-4.3, 0, -39.4)
+    return this.carrying ? this.tmpV2.set(-5.2, 0, -41.0) : this.tmpV2.set(-2.6, 0, -38.7)
+  }
+
+  startDaily(): void {
+    if (!lsGet<boolean>('wtsk:campaign-finished', false)) return
+    this.daily = true
+    this.startRun()
   }
 
   private updateFail(dt: number): void {
@@ -1778,12 +1648,14 @@ export class SnowGame {
   }
 
   retryRun(): void {
+    this.daily = false
     this.startRun()
   }
 
   toTitle(): void {
     document.getElementById('game-canvas-wrap')?.classList.remove('desat')
     this.state = 'TITLE'
+    this.daily = false
     this.titleT = 0
     this.pos.copy(this.startPos)
     this.pos.y = this.world.terrainY(this.pos.x, this.pos.z)
@@ -1835,7 +1707,6 @@ export class SnowGame {
     el.removeEventListener('pointerup', this.onPointerUp)
     el.removeEventListener('pointercancel', this.onPointerUp)
     el.removeEventListener('webglcontextlost', this.onContextLost)
-    el.removeEventListener('wheel', this.onWheel)
     window.removeEventListener('resize', this.onResize)
     window.removeEventListener('keydown', this.onKeyDown)
     window.removeEventListener('keyup', this.onKeyUp)
