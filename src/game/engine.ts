@@ -117,6 +117,7 @@ export class SnowGame {
   private memoryIndex = 0
   private chapter = 0
   private carrying = false
+  private offeringLantern = new THREE.Group()
   private daily = false
   private storyMarker = new THREE.Sprite(new THREE.SpriteMaterial({ map: makeGlowTexture(), depthWrite: false, transparent: true, blending: THREE.AdditiveBlending }))
   private memoryT = 0
@@ -202,7 +203,7 @@ export class SnowGame {
   private constellationT = -1
 
   // particles
-  private pCount = 400
+  private pCount = 80
   private pGeo: THREE.BufferGeometry
   private pPos: Float32Array
   private pVel: Float32Array
@@ -272,6 +273,12 @@ export class SnowGame {
     container.appendChild(this.renderer.domElement)
 
     this.scene = new THREE.Scene()
+    this.offeringLantern.visible = !this.daily && ((this.chapter === 3 && this.state === 'RUN') || this.state === 'ENDING')
+    if (this.offeringLantern.visible) {
+      if (this.state === 'ENDING') this.offeringLantern.position.set(-5.2, 0.35, -41)
+      else if (this.carrying) this.offeringLantern.position.set(this.pos.x + 0.38, this.pos.y + 0.65, this.pos.z)
+      else this.offeringLantern.position.set(-2.6, 0.35, -38.7)
+    }
     this.storyMarker.visible = false
     this.scene.add(this.storyMarker)
     this.scene.background = new THREE.Color('#1B2A4A')
@@ -370,6 +377,13 @@ export class SnowGame {
     this.tealFlash.position.set(this.splitPos.x, 0.8, this.splitPos.y)
     this.tealFlash.scale.setScalar(2)
     this.scene.add(this.tealFlash)
+
+    const lamp = new THREE.Mesh(new THREE.BoxGeometry(0.23, 0.31, 0.23), new THREE.MeshBasicMaterial({ color: '#ffcc86' }))
+    const cap = new THREE.Mesh(new THREE.BoxGeometry(0.29, 0.06, 0.29), new THREE.MeshBasicMaterial({ color: '#25293a' }))
+    cap.position.y = 0.18
+    this.offeringLantern.add(lamp, cap)
+    this.offeringLantern.visible = false
+    this.scene.add(this.offeringLantern)
 
     // warden eye at cave
     this.wardenEye = new THREE.Mesh(
@@ -1065,8 +1079,14 @@ export class SnowGame {
     this.memoryT = 0
     this.memoryActive = true
     this.audio.memorySwell()
-    // silhouette replays along the main path
-    this.childRunPts = this.chapter === 0 ? this.mainPts.slice(-12) : this.chapter === 1 ? this.lanternPts.slice(-12).reverse() : [this.pos.clone(), this.wardenEye.position.clone().setY(0)]
+    // Each replay stays within view of its chapter's landmark.
+    const x = this.pos.x, z = this.pos.z
+    const tracks = this.chapter === 0
+      ? [[x + 0.9, z + 2.1], [x + 0.5, z + 0.5], [x - 0.3, z - 0.8]]
+      : this.chapter === 1
+        ? [[x + 1.4, z + 1.4], [x - 0.9, z + 0.1], [x - 1.3, z - 1.4]]
+        : [[x + 0.9, z + 1.5], [x - 0.25, z + 0.25], [-5.15, -41.25]]
+    this.childRunPts = sampleCurve(tracks as Array<[number, number]>, 28)
     this.childRunT = 0
     this.child.group.visible = true
     this.pushUi()
@@ -1093,6 +1113,7 @@ export class SnowGame {
     this.state = 'ENDING'
     this.endingT = 0
     this.constellationT = 0
+    this.wardenEye.scale.set(1, 0.04, 1)
     this.wardenEye.visible = true
     this.audio.endingSwell()
     // scatter constellation sprites over the valley
@@ -1620,10 +1641,13 @@ export class SnowGame {
       }
       return
     }
-    const idx = Math.min(pts.length - 1, Math.floor(p * (pts.length - 1)))
+    const progress = p * (pts.length - 1)
+    const idx = Math.floor(progress)
     const a = pts[idx]
     const b = pts[Math.min(pts.length - 1, idx + 1)]
-    this.child.group.position.set(a.x, 0, a.z)
+    const x = THREE.MathUtils.lerp(a.x, b.x, progress - idx)
+    const z = THREE.MathUtils.lerp(a.z, b.z, progress - idx)
+    this.child.group.position.set(x, this.world.terrainY(x, z), z)
     this.child.group.rotation.y = Math.atan2(b.x - a.x, b.z - a.z)
     this.child.update(this.elapsed, true)
   }
@@ -1643,6 +1667,7 @@ export class SnowGame {
       }
     }
     const eyeP = Math.max(0, Math.min(1, (this.endingT - 0.8) / 1.2))
+    this.wardenEye.scale.y = 0.04 + easeOut(eyeP) * 0.96
     this.wardenEyeGlow.material.opacity = eyeP * 0.9
     this.wardenEyeGlow.scale.setScalar(3 + eyeP * 4)
     this.world.caveGlow.intensity = eyeP * 14
