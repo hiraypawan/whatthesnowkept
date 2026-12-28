@@ -27,7 +27,7 @@ export default function App() {
     if (!mountRef.current) return
     const game = new SnowGame(mountRef.current, setUi)
     gameRef.current = game
-    return () => { game.dispose(); gameRef.current = null }
+    return () => { gameRef.current?.dispose(); gameRef.current = null }
   }, [])
   return (
     <div className="game-root" id="game-canvas-wrap" style={{ touchAction: 'none' }}>
@@ -49,8 +49,8 @@ export default function App() {
         <div className="results-memories" aria-label={ui.memories.length + ' memories found'}>✦ ✦ ✦</div>
         <div className="results-time">{ui.time.toFixed(1)}s</div>
         <div className="results-delta">{ui.pbDelta === null ? 'First journey' : (ui.pbDelta >= 0 ? '+' : '') + ui.pbDelta.toFixed(1) + 's vs best'}</div>
-        <button className="retry-btn" onClick={() => gameRef.current?.retryRun()}>RETRY STORY</button>
-        <button className="title-btn" onClick={() => gameRef.current?.startDaily()}>TODAY’S ROUTE · {ui.variantName}</button>
+        <button className="retry-btn" onClick={() => gameRef.current?.retryRun()}>{ui.daily ? 'RETRY ROUTE' : 'RETRY STORY'}</button>
+        {!ui.daily && <button className="title-btn" onClick={() => { if (gameRef.current) gameRef.current = gameRef.current.startDaily() }}>TODAY’S ROUTE · {ui.dailyRouteName} · {ui.variantName}</button>}
       </div></div>}
     </div>
   )
